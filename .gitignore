@@ -1,0 +1,14 @@
+/node_modules
+/.next/
+/out/
+/public/vendor/
+/coverage
+/test-results/
+/playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+install.log
+check.log
+e2e.log
+.env*
+pw-install.log

@@ -1,0 +1,51 @@
+{
+  "name": "pagecraft",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pagecraft: a visual website builder in the Material 3 Expressive design language.",
+  "license": "MIT",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "predev": "node scripts/vendor.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/vendor.mjs",
+    "build": "next build",
+    "start": "node scripts/serve.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "oxlint --deny-warnings app components lib e2e scripts",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run test:e2e"
+  },
+  "dependencies": {
+    "@material/material-color-utilities": "0.4.0",
+    "colord": "2.10.0",
+    "html-to-image": "1.11.13",
+    "immer": "11.1.18",
+    "jszip": "3.10.2",
+    "motion": "13.1.1",
+    "next": "16.3.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "zod": "4.6.5",
+    "zustand": "5.0.15"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/postcss": "4.3.3",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.4.0",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.5",
+    "axe-core": "4.13.0",
+    "jsdom": "30.1.1",
+    "oxlint": "1.86.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "7.0.2",
+    "vitest": "5.0.0"
+  }
+}
