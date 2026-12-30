@@ -12,3 +12,4 @@ check.log
 e2e.log
 .env*
 pw-install.log
+Decision.md

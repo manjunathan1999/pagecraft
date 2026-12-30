@@ -1,8 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || "";
+
 export const metadata: Metadata = {
   title: "Pagecraft",
+  manifest: basePath + "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: basePath + "/favicon.ico", sizes: "16x16 32x32 48x48" },
+      { url: basePath + "/favicon.svg", type: "image/svg+xml", sizes: "any" },
+    ],
+    apple: basePath + "/pagecraft-192.png",
+  },
   applicationName: "Pagecraft",
   description: "Build responsive websites visually — tokens, gradients, custom CSS, animation — and export clean HTML, CSS and React.",
 };

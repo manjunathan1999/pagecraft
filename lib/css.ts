@@ -66,7 +66,7 @@ const BASE = `@layer base {
     text-decoration: none; cursor: pointer; user-select: none;
     transition: transform 120ms var(--ease-standard), background-color 120ms, box-shadow 120ms;
   }
-  .wb-button:active { transform: scale(0.94); }
+  html:not([data-wb-still]) .wb-button:active { transform: scale(0.94); }
   .wb-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-primary); text-underline-offset: 0.2em; }
   .wb-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-label); font-weight: var(--weight-label); }
   .wb-field :is(input, textarea) {
@@ -123,7 +123,7 @@ const BASE = `@layer base {
     font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
   }
   [data-wb-on] .wb-icon { font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24; }
-  .wb-button .wb-icon { font-size: 18px; }
+  .wb-button .wb-icon { font-size: var(--wb-button-icon-size, 18px); }
   .wb-button--icon { width: 44px; padding: 0; }
   .wb-button--icon .wb-icon { font-size: 24px; }
   .wb-button[data-wb-toggle]:not([data-wb-on]) { background-color: var(--color-surface-container-highest); color: var(--color-primary); }
@@ -137,7 +137,7 @@ const BASE = `@layer base {
     transition: transform 120ms var(--ease-standard), background-color 120ms, border-color 120ms;
   }
   .wb-chip::before { content: ""; position: absolute; inset: -6px 0; }
-  .wb-chip:active { transform: scale(0.94); }
+  html:not([data-wb-still]) .wb-chip:active { transform: scale(0.94); }
   .wb-chip .wb-icon { font-size: 18px; color: var(--color-primary); }
   .wb-chip[data-wb-on] { border-color: transparent; background-color: var(--color-secondary-container); color: var(--color-on-secondary-container); }
   .wb-chip[data-wb-on] .wb-icon { color: inherit; }
@@ -193,7 +193,7 @@ const BASE = `@layer base {
     text-decoration: none; cursor: pointer; user-select: none;
     transition: transform 120ms var(--ease-standard), box-shadow 120ms;
   }
-  .wb-fab:active { transform: scale(0.94); }
+  html:not([data-wb-still]) .wb-fab:active { transform: scale(0.94); }
   .wb-fab--small { width: 44px; height: 44px; border-radius: var(--radius-md); }
   .wb-fab--large { width: 96px; height: 96px; border-radius: var(--radius-xl); }
   .wb-fab--large .wb-icon { font-size: 36px; }
@@ -435,9 +435,16 @@ export function pageCss(project: Project, page: Page, opts: { editor?: boolean }
   }
   for (const n of nodes.filter(item=>item.props.magnetic)) {
     const sel = nodeSelector(n);
-    comp.push(`${sel} > * { flex: none; transition: border-radius 160ms; }
-${sel} > :not(:first-child) { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
-${sel} > :not(:last-child) { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }`);
+    if (n.type === "list") {
+      comp.push(`${sel} > li { background: var(--color-surface-container); border-radius: 32px; }
+${sel} > li:not([data-wb-preview]):not(:first-child) { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+${sel} > li:not([data-wb-preview]):not(:last-child) { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }`);
+      continue;
+    }
+    const inner = n.children[0]?.type === "chip" ? "4px" : "8px";
+    comp.push(`${sel} > * { flex: none; }
+${sel} > :not([data-wb-preview]):not(:first-child) { border-top-left-radius: ${inner}; border-bottom-left-radius: ${inner}; }
+${sel} > :not([data-wb-preview]):not(:last-child) { border-top-right-radius: ${inner}; border-bottom-right-radius: ${inner}; }`);
   }
   const pressed = nodes
     .map((n) => {

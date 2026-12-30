@@ -71,6 +71,7 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
   let x = sx;
   let y = sy;
   let active = false;
+  let travelled = false;
   let ready = !touch || !!opts.touchNow;
   let raf = 0;
   /* in the builder the canvas frame stops taking the pointer; a press inside the frame keeps it */
@@ -130,8 +131,9 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
     if (ev.pointerId !== id) return;
     mods(ev);
     ({ x, y } = at(ev));
-    if (active) return update();
     const dist = Math.hypot(x - sx, y - sy);
+    if (dist >= START_PX) travelled = true;
+    if (active) return update();
     if (!ready) {
       if (dist > HOLD_SLOP_PX) end(false);
       return;
@@ -183,6 +185,12 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
     session = null;
     if (!active) return;
     const host = dropHost.current;
+    // A stationary palette press is still a normal click-to-add.
+    if (commit && src.kind === "part" && !touch && !travelled) {
+      host?.clear(false);
+      show(null);
+      return;
+    }
     const landed = commit && !!host?.drop(x, y, src);
     host?.clear(landed);
     show(null);
@@ -205,4 +213,5 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
   forWins((w) => w.addEventListener("keydown", key, true));
   forWins((w) => w.addEventListener("keyup", key, true));
   session = { cancel: () => end(false) };
+  if (src.kind === "part" && !touch) begin();
 }

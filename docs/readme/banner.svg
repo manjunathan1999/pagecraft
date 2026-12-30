@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title">
+  <title id="title">PageCraft — Material 3 Expressive website builder</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".35">
+      <stop stop-color="#f1e9ff"/><stop offset=".55" stop-color="#f5edff"/><stop offset="1" stop-color="#d9ccff"/>
+    </linearGradient>
+    <linearGradient id="fill" x2="1" y2=".6">
+      <stop stop-color="#ffb8cc"/><stop offset="1" stop-color="#ffe1be"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.8" fill="#6748a4" opacity=".26"/>
+    </pattern>
+    <clipPath id="clip"><rect width="1200" height="300" rx="42"/></clipPath>
+    <g id="handle"><rect x="-6" y="-6" width="12" height="12" rx="3" fill="white" stroke="#5835b5" stroke-width="3"/></g>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect width="1200" height="300" fill="url(#bg)"/>
+    <rect x="725" width="475" height="300" fill="url(#dots)"/>
+    <g transform="translate(64 79) scale(.262)">
+      <rect width="512" height="512" rx="132" fill="#6750a4"/>
+      <path d="M135 410V100h155a112 112 0 0 1 0 224h-78v86z" fill="white"/>
+      <rect x="212" y="173" width="111" height="78" rx="39" fill="#6750a4"/>
+      <circle cx="366" cy="373" r="42" fill="#eaddff"/>
+    </g>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <text x="228" y="164" font-size="99" font-weight="bold" letter-spacing="-5" fill="#2e1c52">Page<tspan fill="#6847b7">Craft</tspan></text>
+      <text x="235" y="208" fill="#5c4778" font-size="24" letter-spacing=".1">Material 3 Expressive website builder</text>
+    </g>
+    <g transform="rotate(-9 939 160)">
+      <rect x="811" y="66" width="282" height="194" rx="29" fill="#9275e1"/>
+      <rect x="808" y="52" width="282" height="194" rx="29" fill="#fffaff"/>
+      <circle cx="837" cy="78" r="6" fill="#f58dae"/><circle cx="857" cy="78" r="6" fill="#ffc496"/><circle cx="877" cy="78" r="6" fill="#67cfc9"/>
+      <rect x="829" y="101" width="240" height="86" rx="17" fill="url(#fill)"/>
+      <path d="M830 156q33-47 67-4t69-6t75-6l28 24v6q0 17-17 17H846q-16 0-16-17z" fill="#d481ac"/>
+      <circle cx="998" cy="123" r="13" fill="#fff7cd"/>
+      <path d="M838 208h83m-83 15h56" stroke="#b6a1da" stroke-width="7" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(958 180)">
+      <rect width="166" height="70" rx="6" fill="none" stroke="#5835b5" stroke-width="3"/>
+      <rect x="10" y="10" width="146" height="50" rx="25" fill="#53329e"/>
+      <path d="M42 35h55m15-10 10 10-10 10" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <use href="#handle"/><use href="#handle" x="166"/><use href="#handle" y="70"/><use href="#handle" x="166" y="70"/>
+      <path d="M132 42l52 29-23 6-9 22z" fill="#291841" stroke="white" stroke-width="4" stroke-linejoin="round"/>
+    </g>
+    <path d="M787 38q3 31 33 34-30 4-33 34-4-30-34-34 30-3 34-34" fill="#07877f"/>
+    <path d="M1122 39v38m-19-19h38" stroke="#7345ce" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="778" cy="224" r="18" fill="#ffb894"/>
+  </g>
+</svg>

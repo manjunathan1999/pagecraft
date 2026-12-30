@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { NodeType, Project, WNode } from "./types";
-import { NODE_TYPES } from "./types";
+import { NODE_TYPES, transitions } from "./types";
 import { withDefaultColors } from "./tokens";
 
 const styleMap = z.record(z.string(), z.string());
@@ -71,6 +71,9 @@ const props = z.object({
   focusable: z.boolean().optional(),
   composite: z.boolean().optional(),
   magnetic: z.boolean().optional(),
+  note:z.string().optional(), back:z.boolean().optional(),
+  transition:z.enum(transitions).optional(),
+  part:z.enum(["bar","nav","rail","toolbar","sheet","menu"]).optional(),
   locked: z.boolean().optional(),
 });
 
@@ -106,11 +109,14 @@ export const projectSchema = z.object({
     shadows: z.array(valueToken),
     easings: z.array(valueToken),
   }),
+  dynamicColor:z.boolean().optional(),
   themeMode: z.enum(["light", "dark", "system"]),
   globalCss: z.string(),
   keyframes: z.array(z.object({ name: z.string(), css: z.string() })),
   pages: z
-    .array(z.object({ id: z.string(), name: z.string(), slug: z.string(), root: nodeSchema }))
+    .array(z.object({ id: z.string(), name: z.string(), slug: z.string(), root: nodeSchema,
+      device:z.enum(["phone","desktop"]).optional(), length:z.number().min(1).max(3).optional(),
+      swipes:z.partialRecord(z.enum(["left","right","up","down"]),z.object({to:z.string(),transition:z.enum(transitions)})).optional() }))
     .min(1),
 });
 

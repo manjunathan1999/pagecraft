@@ -2,7 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bpOfWidth, currentPage, useStore, ZOOM_MAX, ZOOM_MIN, zoomStep } from "@/lib/store";
-import { dissolve, joinRow, magnet, previewGap } from "./magnet";
+import { captureJoin, settleJoin, type JoinFrame } from "./joinMotion";
+import { previewColors, previewController, prototypeCss } from "./prototype";
+import { departure, dissolve, joinRow, magnet, previewGap } from "./magnet";
 import { layoutSelection, selectionHTML, type Layout } from "./arrange";
 import { locked, pickNode } from "@/lib/selection";
 import { pageCss } from "@/lib/css";
@@ -10,7 +12,7 @@ import { TYPE_ICON } from "@/lib/library";
 import { buildEl, documentHtml, toHtml, usesIcons } from "@/lib/render";
 import { RUNTIME_JS } from "@/lib/runtime";
 import { googleFontsHref, ICON_FONT_HREF } from "@/lib/tokens";
-import { cloneFresh, findNode, findParent, insertNode, moveNode } from "@/lib/tree";
+import { cloneFresh, findNode, findParent, insertNode, makeNode, moveNode } from "@/lib/tree";
 import { BPS, type Bp, type WNode } from "@/lib/types";
 import { dropAt, elOf, type Drop, type Rect } from "./dnd";
 import { isFree, anchorFor, canPlaceFreely, freeSpot, placeFree, unfree, type Spot } from "./freePlace";
@@ -83,7 +85,8 @@ export default function Canvas() {
   const previewTheme = useStore((s) => s.previewTheme);
   const zoom = useStore((s) => s.zoom);
   const ghost=useGhost();
-  const dragging = !!ghost;
+  const [joining, setJoining] = useState(false);
+  const dragging = !!ghost || joining;
   const [marquee,setMarquee]=useState<Rect|null>(null);
   const [binActive, setBinActive] = useState(false);
   const page = currentPage({ project, pageId });
@@ -93,6 +96,8 @@ export default function Canvas() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const lastHtml = useRef("");
   const lastPlay = useRef(play);
+  const lengthDrag = useRef<{y:number;length:number}|null>(null);
+  const [prototype]=useState(previewController);
   const editing = useRef<string | null>(null);
   const fromCanvas = useRef(false);
   const scaleRef = useRef(1);
@@ -112,6 +117,8 @@ export default function Canvas() {
   const kept = useRef(false);
   /** a kept drag's leftovers (the copy, the hidden element) to clear when the dropped state renders */
   const stale = useRef(false);
+  const joinStart = useRef<Map<string, JoinFrame> | null>(null);
+  const finishJoin = useRef<(() => void) | null>(null);
   /** a part just placed freely: its container grows to hold it once it is on the page */
   const grow = useRef<{ id: string; parentId: string; key: string; bp: Bp } | null>(null);
   /** the last pointer position of a pan in progress */
@@ -121,7 +128,7 @@ export default function Canvas() {
   const [srcDoc] = useState(() => documentHtml(project, page, { editor: true, inline: true }));
   const [ready, setReady] = useState(false);
   const [stage, setStage] = useState({ w: 1200, h: 800 });
-  const [boxes, setBoxes] = useState<{ sel: (Rect & { id: string; name: string })[]; hover: Rect | null }>({ sel: [], hover: null });
+  const [boxes, setBoxes] = useState<{ sel: (Rect & { id: string; name: string; radius: string })[]; hover: Rect | null }>({ sel: [], hover: null });
   const [dropBox, setDropBox] = useState<Drop["indicator"] | null>(null);
   const [targetBox, setTargetBox] = useState<Rect | null>(null);
   const [freeBox, setFreeSpot] = useState<Spot | null>(null);
@@ -129,9 +136,10 @@ export default function Canvas() {
   /** Space held (`held`) or a pan drag under way (`grabbing`): a surface over the canvas takes the pointer */
   const [pan, setPan] = useState<{ held: boolean; grabbing: boolean } | null>(null);
 
-  const fit = Math.max(0.1, Math.min(1, (stage.w - PAD * 2) / width));
+  const screenH = page.device==="phone"?892:page.device==="desktop"?800:0;
+  const fit = Math.max(0.1, Math.min(1, (stage.w - PAD * 2) / width,screenH?(stage.h-PAD*2-(play?0:56))/screenH:1));
   const scale = zoom ?? fit;
-  const frameH = Math.max(200, (stage.h - PAD * 2) / scale);
+  const frameH = screenH || Math.max(200, (stage.h - PAD * 2) / scale);
   const left = Math.max(PAD, (stage.w - width * scale) / 2);
   const contentW = Math.max(stage.w, width * scale + PAD * 2);
   useLayoutEffect(() => {
@@ -274,6 +282,7 @@ export default function Canvas() {
       return x >= Math.max(w.left, s.left) && x <= Math.min(w.right, s.right) && y >= Math.max(w.top, s.top) && y <= Math.min(w.bottom, s.bottom);
     };
     let batch: Layout | undefined;
+    let source: ReturnType<typeof departure> = null;
     const overBin = (x: number, y: number) => {
       const r = document.querySelector('[data-testid="delete-zone"]')?.getBoundingClientRect();
       return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
@@ -286,11 +295,12 @@ export default function Canvas() {
     const looks = (d: Document) => ({
       theme: d.documentElement.getAttribute("data-theme"),
       lang: d.documentElement.lang,
-      links: [...d.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) => l.href),
+      links: [...new Set([...d.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) => l.href).concat(ICON_FONT_HREF))],
       scale: scaleRef.current,
     });
     /** picks up what is dragged: an element is copied as it shows and steps out of the page; a new part is drawn fresh */
     const pickUp = (d: Document, src: DragSource, from: { x: number; y: number }) => {
+      finishJoin.current?.();
       returning.current?.();
       returning.current = null;
       const s = useStore.getState();
@@ -298,8 +308,18 @@ export default function Canvas() {
       if (src.kind === "node") {
         const el = elOf(d, src.id);
         if (!isHtml(el)) return false;
-        if (s.selection.length>1 && s.selection.includes(src.id)) {
-          batch=layoutSelection(pg.root,s.selection,d);
+        if ((s.selection.length>1 && s.selection.includes(src.id)) || (s.selection.length===1 && s.selection[0]===src.id && findNode(pg.root,src.id)?.props.magnetic)) {
+          const owner = findParent(pg.root, src.id);
+          const whole = owner?.props.magnetic && owner.children.every(c => s.selection.includes(c.id));
+          batch=layoutSelection(pg.root,whole ? [owner.id] : s.selection,d);
+          if (batch?.parent.props.magnetic) {
+            // Lift a subset in the coordinate system of the row's parent.
+            const outer = layoutSelection(pg.root,[batch.parent.id],d);
+            if (!outer) return false;
+            const {x,y} = outer;
+            batch = {...batch, parent:outer.parent, host:outer.host, width:outer.width,
+              x:batch.x+x,y:batch.y+y,items:batch.items.map(i=>({...i,x:i.x+x,y:i.y+y}))};
+          }
           if(!batch) return false;
           const {items,w,h}=batch;
           const minX=Math.min(...items.map(b=>b.el.getBoundingClientRect().left));
@@ -312,6 +332,7 @@ export default function Canvas() {
           for(const item of items) item.el.setAttribute("data-wb-moving","");
           return true;
         }
+        source = departure(pg.root, src.id, d);
         /* its place in the page, without a pressed state's scale */
         const t = el.style.transform;
         el.style.transform = "none";
@@ -326,7 +347,7 @@ export default function Canvas() {
         return true;
       }
       const node = src.make();
-      const css = pageCss(s.project, { ...pg, root: { ...pg.root, children: [...pg.root.children, node] } }, { editor: true });
+      const css = pageCss(previewColors(s.project), { ...pg, root: { ...pg.root, children: [...pg.root.children, node] } }, { editor: true });
       liftCopy({ ...looks(d), css, html: toHtml(buildEl(node, { editor: true, pages: s.project.pages, current: pg.id }), 0), at: from });
       shaped.current = null;
       shape(d, null, s.place === "free" && canPlaceFreely(node.type, "section"));
@@ -353,7 +374,7 @@ export default function Canvas() {
       const { px, py } = pagePoint(x, y);
       const root = currentPage(s).root;
       const moving = src.kind === "node" ? src.id : null;
-      let t = covers(x, y) ? (dropAt(d, root, px, py, moving, src.type) ?? (src.kind === "part" && src.type === "listitem" ? dropAt(d, root, px, py, null, "list") : null)) : null;
+      let t = covers(x, y) ? (dropAt(d, root, px, py, moving, src.type) ?? (src.type === "listitem" && (src.kind === "part" || s.place === "free") ? dropAt(d, root, px, py, moving, "list") : null)) : null;
       if(batch && covers(x,y)){
         const r=batch.host.getBoundingClientRect();
         if(px<r.left || px>r.right || py<r.top) return null;
@@ -362,22 +383,44 @@ export default function Canvas() {
       }
       if(t && locked(root,t.parentId)) return null;
       const parentOf = t ? findNode(root, t.parentId) : null;
-      const freely = !!t && !!parentOf && s.place === "free" && !dragMods.shift && !(src.kind==="part" && dragMods.alt) && canPlaceFreely(src.type, parentOf.type);
+      const freely = !!t && !!parentOf && s.place === "free" && !dragMods.shift && !(src.kind==="part" && dragMods.alt) && canPlaceFreely(src.type === "listitem" ? "list" : src.type, parentOf.type);
       if (src.kind === "part" && t) shape(d, t.parentId, freely);
       const g = lift.current;
       const want = { x: px - (g?.dx ?? 0), y: py - (g?.dy ?? 0) };
       const pel = t && elOf(d, t.parentId);
+      if (g && src.type === "listitem" && src.kind === "part" && freely) want.x = px - g.w / 2;
       if (!t || !freely || !isHtml(pel)) return { d, t, free: null, at: want };
-      const free = freeSpot(pel, want, g ? { w: g.w, h: g.h } : { w: 0, h: 0 }, moving, !dragMods.ctrl, 6 / scaleRef.current);
-      if (parentOf && !dragMods.ctrl && !batch) {
-        free.join = magnet(parentOf,pel,bpOfWidth(s.width),src.type,moving,{...free.box,...want},scaleRef.current);
+      const free = freeSpot(pel, want, g ? { w: g.w, h: g.h } : { w: 0, h: 0 }, moving, !dragMods.ctrl, 7 / scaleRef.current);
+      if (parentOf && !dragMods.ctrl) {
+        const run = batch?.items.map(i=>findNode(root,i.id)!);
+        const members = run?.flatMap(n=>n.props.magnetic ? n.children : [n]);
+        const kind = members?.[0]?.type ?? src.type;
+        const vertical = kind === "listitem";
+        const size = {...free.box,...want};
+        if (batch) {
+          const length = batch.items.reduce((sum,i)=>sum+(vertical?i.h:i.w)+3,-3);
+          if (vertical) size.h=length;
+          else size.w=length;
+        }
+        if (!members || (members.every(n=>n.type===kind && !n.props.locked) && run!.every(n=>parentOf.children.includes(n)))) {
+          free.join = magnet(parentOf,pel,bpOfWidth(s.width),kind,dragMods.alt ? null : moving,size);
+        }
         if (free.join) {
-          free.box=free.join.box;
+          const { box, pull } = free.join;
+          const heldX = g?.w ? px - g.dx * box.w / g.w : want.x;
+          const heldY = g?.h ? py - g.dy * box.h / g.h : want.y;
+          free.box = { ...box, x: heldX + (box.x - heldX) * pull, y: heldY + (box.y - heldY) * pull };
           free.guide={x:null,y:null};
           free.distance="Connect";
         }
       }
-      return { d, t, free, at: { x: free.box.x, y: free.box.y } };
+      const at = { x: free.box.x, y: free.box.y };
+      if (!free.join && !free.distance?.startsWith("Equal gap")) {
+        // The 4px grid applies on release. Only real alignment guides steer the carry.
+        if (free.guide.x === null) at.x = want.x;
+        if (free.guide.y === null) at.y = want.y;
+      }
+      return { d, t, free, at };
     };
     let preview: ReturnType<typeof previewGap> | undefined;
     dropHost.current = {
@@ -392,7 +435,7 @@ export default function Canvas() {
         /* off the canvas the copy is held where it was picked up; on it, it shows where it would land */
         const at = r?.free ? hostPoint(r.at.x, r.at.y) : { x: x - g.dx * scaleRef.current, y: y - g.dy * scaleRef.current };
         preview ??= previewGap(d);
-        preview(r?.free?.join ?? null);
+        preview(r?.free?.join ?? null, dragMods.alt ? null : source);
         previewCorners(r?.free?.join);
         carry(at.x, at.y, bin);
         setDropBox(r?.t && !r.free ? r.t.indicator : null);
@@ -405,7 +448,16 @@ export default function Canvas() {
           if(dragMods.alt || !lift.current) return false;
           const s = useStore.getState();
           if(!batch) s.select([src.id]);
-          s.removeSelection();
+          if (source && !batch) {
+            const leaving = source;
+            const id = src.id;
+            s.updateRoot(root => {
+              const row = findNode(root, leaving.id)!;
+              row.children = row.children.filter(item => item.id !== id);
+              dissolve(root, row, bpOfWidth(s.width), leaving);
+            });
+            s.select([]);
+          } else s.removeSelection();
           s.showToast("Deleted · Undo with Ctrl/⌘ Z");
           binned.current = true;
           kept.current = true;
@@ -432,13 +484,37 @@ export default function Canvas() {
           const pos=t.free;
           const ids:string[]=[];
           const key="batch-"+Date.now();
+          if(pos.join && d && wrapRef.current && !dragMods.alt)
+            joinStart.current=captureJoin(d,pos.join,null,wrapRef.current,scaleRef.current);
           s.updateRoot(tree=>{
             const parent=findNode(tree,t.parentId)!;
             anchorFor(parent,bp,position);
-            for(const item of items){
+            if (pos.join) {
+              const join=pos.join;
+              const ordered=[...items].sort((a,b)=>join.vertical?(a.y-b.y || a.x-b.x):(a.x-b.x || a.y-b.y));
+              const run=ordered.flatMap(i=>{
+                const node=findNode(tree,i.id)!;
+                const n=dragMods.alt?cloneFresh(node):node;
+                return n.props.magnetic ? n.children : [n];
+              });
+              if (!dragMods.alt) parent.children=parent.children.filter(c=>!items.some(i=>i.id===c.id));
+              ids.push(joinRow(tree,parent.id,run[0],join,bp,null,run.slice(1)));
+              return;
+            }
+            const owner=findParent(tree,items[0].id)!;
+            const detached=owner.id!==parent.id;
+            const copies=items.map(item=>{
               const original=findNode(tree,item.id)!;
-              const n=dragMods.alt?cloneFresh(original):original;
-              if(dragMods.alt) parent.children.push(n);
+              return dragMods.alt?cloneFresh(original):original;
+            });
+            if(detached && !dragMods.alt){
+              owner.children=owner.children.filter(c=>!items.some(i=>i.id===c.id));
+              dissolve(tree,owner,bp,null);
+            }
+            for(const [index,item] of items.entries()){
+              let n=copies[index];
+              if(detached && n.type==="listitem") n=makeNode("list","Connected list",{magnetic:true},[n],{width:item.w+"px",padding:"0",gap:"3px","list-style":"none"});
+              if(dragMods.alt || detached) parent.children.push(n);
               placeFree(n,bp,pos.left+100*(item.x-minX)/parentWidth,pos.top+item.y-top);
               ids.push(n.id);
             }
@@ -446,6 +522,7 @@ export default function Canvas() {
             if(height>pel.clientHeight) (parent.styles[bp]??={})["min-height"]=height+"px";
           },key);
           s.select(ids);
+          if(pos.join) grow.current={id:ids[0],parentId:t.parentId,key,bp};
           return settle();
         }
         if(src.kind==="node" && dragMods.alt){
@@ -460,14 +537,37 @@ export default function Canvas() {
           const key = `free-${id ?? node!.id}-${Date.now()}`;
           if (spot.join) {
             const join=spot.join;
+            if (d && wrapRef.current) {
+              joinStart.current = captureJoin(d, join, id ?? node!.id, wrapRef.current, scaleRef.current);
+            }
             let rowId="";
             s.updateRoot(r=>{
               const tree=r as WNode;
-              rowId=joinRow(tree,t.parentId,node ?? findNode(tree,id!)!,join,bp);
+              rowId=joinRow(tree,t.parentId,node ?? findNode(tree,id!)!,join,bp,dragMods.alt ? null : source);
               anchorFor(findNode(tree,t.parentId)!,bp,position);
             },key);
             useStore.setState({selection:[id ?? node!.id]});
             grow.current={id:rowId,parentId:t.parentId,key,bp};
+            return settle();
+          }
+          if (src.type === "listitem") {
+            // Never export a loose li. A detached item becomes a one-item list.
+            const item = node ?? findNode(root, id!)!;
+            const list = makeNode("list", "Connected list", {magnetic: true}, [item], {
+              width: Math.ceil(spot.box.w) + "px", padding: "0", gap: "3px", "list-style": "none",
+            });
+            placeFree(list, bp, spot.left, spot.top);
+            s.updateRoot(tree => {
+              const old = id && findParent(tree, id);
+              if (old) {
+                old.children = old.children.filter(n => n.id !== id);
+                dissolve(tree, old, bp, source);
+              }
+              insertNode(tree, t.parentId, t.index, list);
+              anchorFor(findNode(tree, t.parentId)!, bp, position);
+            }, key);
+            s.select([item.id]);
+            grow.current = { id: list.id, parentId: t.parentId, key, bp };
             return settle();
           }
           if (node) placeFree(node, bp, spot.left, spot.top);
@@ -477,7 +577,7 @@ export default function Canvas() {
             if (node) insertNode(rr, t.parentId, t.index, node);
             else if (findParent(rr, id!)?.id !== t.parentId) moveNode(rr, id!, t.parentId, t.index);
             const n = findNode(rr, id ?? node!.id);
-            if (old) dissolve(rr,old);
+            if (old) dissolve(rr, old, bp, source);
             if (id && n) placeFree(n, bp, spot.left, spot.top);
             const parent = findNode(rr, t.parentId);
             if (parent) anchorFor(parent, bp, position);
@@ -502,7 +602,7 @@ export default function Canvas() {
           const rr = r as WNode;
           const old=findParent(rr,src.id);
           moveNode(rr, src.id, t.parentId, t.index);
-          if(old) dissolve(rr,old);
+          if(old) dissolve(rr, old, bp, source);
           const n = findNode(rr, src.id);
           if (n && wasFree) unfree(n);
         });
@@ -512,7 +612,9 @@ export default function Canvas() {
       },
       clear: (ok) => {
         const d = doc();
+        if(batch)previewCorners(null);
         batch=undefined;
+        source=null;
         preview?.(null);
         const back = () => {
           for (const el of d?.querySelectorAll<HTMLElement>("[data-wb-moving]") ?? []) el.removeAttribute("data-wb-moving");
@@ -653,7 +755,11 @@ export default function Canvas() {
         return;
       }
       const id = pickNode(root, raw, s.selection);
-      if(locked(root,raw)) return;
+      if (locked(root, raw)) {
+        // Keep the click on the locked item even if the press ends over its parent.
+        hit.setPointerCapture(e.pointerId);
+        return;
+      }
       if(s.selection.includes(id) && s.selection.length>1 && !layoutSelection(root,s.selection,d)){
         s.showToast("Select unlocked siblings to move together");
         return;
@@ -686,6 +792,7 @@ export default function Canvas() {
       if (id !== s.hoverId) s.setHover(id);
     });
     d.documentElement.addEventListener("mouseleave", () => useStore.getState().setHover(null));
+    prototype.listen(d);
     d.addEventListener(
       "click",
       (e) => {
@@ -693,6 +800,7 @@ export default function Canvas() {
         const t = e.target as Element;
         const a = t.closest?.("a");
         if (s.play) {
+          if(prototype.tap(t)){e.preventDefault();return;}
           const to = a?.getAttribute("data-wb-page");
           if (to && s.project.pages.some((p) => p.id === to)) {
             e.preventDefault();
@@ -776,7 +884,7 @@ export default function Canvas() {
     const win = frameRef.current?.contentWindow as FrameWin | null;
     if (!ready || !d || !win) return;
     const style = d.getElementById("wb-style");
-    if (style) style.textContent = pageCss(project, page, { editor: true });
+    if (style) style.textContent = pageCss(previewColors(project), page, { editor: true }) + prototypeCss(page,play);
     if (stale.current) {
       stale.current = false;
       for (const el of d.querySelectorAll<HTMLElement>("[data-wb-moving]")) el.removeAttribute("data-wb-moving");
@@ -814,6 +922,24 @@ export default function Canvas() {
     lastHtml.current = body;
     win.initSite?.(d);
     restoreUi(d, ui);
+    }
+    prototype.render(d,play);
+    const start = joinStart.current;
+    joinStart.current = null;
+    if (start && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finishJoin.current?.();
+      const animations = settleJoin(d, start);
+      if (animations.length) {
+        setJoining(true);
+        const finish = () => {
+          if (finishJoin.current !== finish) return;
+          finishJoin.current = null;
+          for (const animation of animations) animation.cancel();
+          setJoining(false);
+        };
+        finishJoin.current = finish;
+        Promise.allSettled(animations.map(a => a.finished)).then(finish);
+      }
     }
     const lit = landed.current && elOf(d, landed.current);
     landed.current = null;
@@ -867,10 +993,15 @@ export default function Canvas() {
       const root = currentPage(s).root;
       const sel = s.selection
         .map((id) => {
-          const rect = r(elOf(d, id));
-          return rect ? { ...rect, id, name: findNode(root, id)?.name ?? "" } : null;
+          const el = elOf(d, id);
+          const rect = r(el);
+          if (!rect || !el) return null;
+          const css = d.defaultView!.getComputedStyle(el);
+          const radius = [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius]
+            .map(value => value.endsWith("px") ? parseFloat(value) * k + "px" : value).join(" ");
+          return { ...rect, id, radius, name: findNode(root, id)?.name ?? "" };
         })
-        .filter((x): x is Rect & { id: string; name: string } => !!x);
+        .filter((x): x is Rect & { id: string; name: string; radius: string } => !!x);
       const hover = s.hoverId && !s.selection.includes(s.hoverId) ? r(elOf(d, s.hoverId)) : null;
       const key = JSON.stringify([sel, hover]);
       if (key !== last) {
@@ -883,7 +1014,8 @@ export default function Canvas() {
   }, []);
 
   /* ---- resize by the edges of a single selection ---- */
-  const onResizeDown = (e: React.PointerEvent, id: string, axis: "x" | "y" | "xy") => {
+  const onResizeDown = (e: React.PointerEvent, id: string, edge: "x" | "y" | "xy" | "left" | "top") => {
+    const axis = edge === "left" ? "x" : edge === "top" ? "y" : edge;
     e.preventDefault();
     e.stopPropagation();
     const d = doc();
@@ -896,14 +1028,20 @@ export default function Canvas() {
     target.setPointerCapture(e.pointerId);
     const bp = bpOfWidth(useStore.getState().width);
     const edges = edgeCandidates(el, start);
+    const parent = (el as HTMLElement).offsetParent;
+    const origin = parent?.getBoundingClientRect();
+    const startLeft = start.left - (origin?.left ?? 0) - (parent?.clientLeft ?? 0) + (parent?.scrollLeft ?? 0);
+    const top = start.top - (origin?.top ?? 0) - (parent?.clientTop ?? 0) + (parent?.scrollTop ?? 0);
     const move = (ev: PointerEvent) => {
       const k = scaleRef.current;
-      const rawW = start.width + (ev.clientX - ox) / k;
-      const rawH = start.height + (ev.clientY - oy) / k;
-      const gx = axis !== "y" && !ev.altKey ? nearest(start.left + rawW, edges.xs, 6 / k) : null;
-      const gy = axis !== "x" && !ev.altKey ? nearest(start.top + rawH, edges.ys, 6 / k) : null;
-      const w = gx !== null ? Math.round(gx - start.left) : snap(rawW);
-      const h = gy !== null ? Math.round(gy - start.top) : snap(rawH);
+      const reverseX = edge === "left", reverseY = edge === "top";
+      const dx = (ev.clientX - ox) / k, dy = (ev.clientY - oy) / k;
+      const gx = axis !== "y" && !ev.altKey ? nearest((reverseX ? start.left : start.right) + dx, edges.xs, 6 / k) : null;
+      const gy = axis !== "x" && !ev.altKey ? nearest((reverseY ? start.top : start.bottom) + dy, edges.ys, 6 / k) : null;
+      const rawW = gx === null ? snap(start.width + (reverseX ? -dx : dx)) : Math.round(reverseX ? start.right - gx : gx - start.left);
+      const rawH = gy === null ? snap(start.height + (reverseY ? -dy : dy)) : Math.round(reverseY ? start.bottom - gy : gy - start.top);
+      const w = Math.max(4, Math.min(rawW, reverseX ? start.width + startLeft : Infinity));
+      const h = Math.max(4, Math.min(rawH, reverseY ? start.height + top : Infinity));
       setGuide({ x: gx, y: gy, w: axis !== "y" ? w : Math.round(start.width), h: axis !== "x" ? h : Math.round(start.height) });
       useStore.getState().updateNodes(
         [id],
@@ -914,6 +1052,8 @@ export default function Canvas() {
             m["max-width"] = "100%";
           }
           if (axis !== "x") m.height = `${h}px`;
+          if (reverseX && parent?.clientWidth) placeFree(n, bp, 100 * (startLeft + start.width - w) / parent.clientWidth, top);
+          if (reverseY && parent?.clientWidth) placeFree(n, bp, 100 * startLeft / parent.clientWidth, top + start.height - h);
         },
         `resize-${id}`,
       );
@@ -922,14 +1062,18 @@ export default function Canvas() {
       setGuide(null);
       target.removeEventListener("pointermove", move as EventListener);
       target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
     };
     target.addEventListener("pointermove", move as EventListener);
     target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
   };
 
   const root = page.root;
   const one = boxes.sel.length === 1 && boxes.sel[0].id !== root.id ? boxes.sel[0] : null;
   const oneNode = one ? findNode(root, one.id) : null;
+  const connected = !!one && !!findParent(root, one.id)?.props.magnetic;
+  const freeControl = oneNode && isFree(oneNode, bpOfWidth(width)) && ["button", "chip", "fab"].includes(oneNode.type);
   /* small elements keep most of their area for pressing and dragging */
   const handle = one ? Math.round(Math.max(12, Math.min(24, Math.min(one.w, one.h) / 2))) : 16;
   const pct = Math.round(scale * 100);
@@ -964,12 +1108,12 @@ export default function Canvas() {
             />
             <div className="pointer-events-none absolute inset-0" aria-hidden="true">
               {marquee && <div className="absolute border border-ui-primary bg-ui-primary/15" style={px(marquee)} />}
-              {boxes.hover && !marquee && !dragging && <div className="absolute rounded-[2px] outline-1 outline-ui-selection outline-dashed" style={{ left: boxes.hover.x, top: boxes.hover.y, width: boxes.hover.w, height: boxes.hover.h }} />}
+              {boxes.hover && !marquee && !dragging && !connected && <div className="absolute rounded-[2px] outline-1 outline-ui-selection outline-dashed" style={{ left: boxes.hover.x, top: boxes.hover.y, width: boxes.hover.w, height: boxes.hover.h }} />}
               {!dragging && boxes.sel.map((b) => (
-                <div key={b.id} className="absolute outline-2 outline-ui-selection outline-solid" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+                <div key={b.id} className="absolute outline-2 outline-ui-selection outline-solid" style={{ left: b.x, top: b.y, width: b.w, height: b.h, borderRadius: b.radius, outlineOffset: 3 }} />
               ))}
               {targetBox && dropBox?.kind === "line" && <div data-testid="drop-target" className="absolute rounded-[8px] bg-ui-primary/5 outline-1 outline-ui-primary outline-dashed" style={px(targetBox)} />}
-              {freeBox?.distance && <div data-testid="snap-hint" className="absolute rounded-full bg-ui-primary px-2 py-1 text-xs text-ui-on-primary" style={{left:freeBox.box.x*scale,top:Math.max(0,freeBox.box.y*scale-30)}}>{freeBox.distance}</div>}
+              {freeBox?.distance?.startsWith("Equal gap") && <div data-testid="snap-hint" className="absolute rounded-full bg-ui-primary px-2 py-1 text-xs text-ui-on-primary" style={{left:freeBox.box.x*scale,top:Math.max(0,freeBox.box.y*scale-30)}}>{freeBox.distance}</div>}
               {freeBox?.guide.x != null && <div data-testid="guide-x" className="absolute top-0 bottom-0 w-px bg-ui-guide" style={{ left: freeBox.guide.x * scale }} />}
               {freeBox?.guide.y != null && <div data-testid="guide-y" className="absolute right-0 left-0 h-px bg-ui-guide" style={{ top: freeBox.guide.y * scale }} />}
               {dropBox &&
@@ -986,12 +1130,12 @@ export default function Canvas() {
                 </div>
               )}
             </div>
-            {one && oneNode && !dragging && !locked(root,one.id) && (
+            {one && oneNode && !connected && !dragging && !locked(root,one.id) && (
               <div className="pointer-events-none absolute" style={{ left: one.x, top: one.y, width: one.w, height: one.h }}>
-                <div className="absolute left-0 rounded-md bg-ui-primary px-1.5 py-0.5 text-[10px] font-medium text-ui-on-primary" style={{ top: one.y >= 28 ? -26 : one.h + handle + 2 }} data-testid="selection-label">
+                {!freeControl && <div className="absolute left-0 rounded-md bg-ui-primary px-1.5 py-0.5 text-[10px] font-medium text-ui-on-primary" style={{ top: one.y >= 28 ? -26 : one.h + handle + 2 }} data-testid="selection-label">
                   <span className="block max-w-[160px] truncate">{one.name}</span>
-                </div>
-                {(["x", "y", "xy"] as const).map((axis) => (
+                </div>}
+                {(freeControl ? (["x", "y", "left", "top"] as const) : (["x", "y", "xy"] as const)).map((axis) => (
                   <div
                     key={axis}
                     role="presentation"
@@ -1002,17 +1146,39 @@ export default function Canvas() {
                     style={{
                       width: handle,
                       height: handle,
-                      cursor: axis === "x" ? "ew-resize" : axis === "y" ? "ns-resize" : "nwse-resize",
-                      left: axis === "y" ? `calc(50% - ${handle / 2}px)` : `calc(100% - 2px)`,
-                      top: axis === "x" ? `calc(50% - ${handle / 2}px)` : `calc(100% - 2px)`,
+                      cursor: axis === "x" || axis === "left" ? "ew-resize" : axis === "y" || axis === "top" ? "ns-resize" : "nwse-resize",
+                      left: axis === "left" ? 2 - handle : axis === "y" || axis === "top" ? `calc(50% - ${handle / 2}px)` : `calc(100% - 2px)`,
+                      top: axis === "top" ? 2 - handle : axis === "x" || axis === "left" ? `calc(50% - ${handle / 2}px)` : `calc(100% - 2px)`,
                     }}
                   >
-                    <span className="pointer-events-none block h-[9px] w-[9px] rounded-full border-2 border-ui-selection bg-ui-surface" />
+                    {freeControl ? (
+                      <span className="pointer-events-none absolute rounded-full border border-ui-surface bg-ui-selection"
+                        style={axis === "x" || axis === "left"
+                          ? { width: 6, height: Math.min(30, one.h * 0.55), [axis === "x" ? "left" : "right"]: 3 }
+                          : { height: 6, width: Math.min(30, one.w * 0.55), [axis === "y" ? "top" : "bottom"]: 3 }} />
+                    ) : <span className="pointer-events-none block h-[9px] w-[9px] rounded-full border-2 border-ui-selection bg-ui-surface" />}
                   </div>
                 ))}
               </div>
             )}
           </div>
+          {!!screenH && !play && <button aria-label="Resize scroll length" title={"Scroll length "+(page.length??1)+"×"}
+            className="absolute z-20 h-4 w-16 touch-none cursor-ns-resize rounded-full after:mx-auto after:block after:h-1 after:w-10 after:rounded-full after:bg-ui-outline"
+            style={{left:left+width*scale/2-32,top:PAD+frameH*scale-2}}
+            onPointerDown={e=>{
+              e.currentTarget.setPointerCapture(e.pointerId);
+              lengthDrag.current={y:e.clientY,length:page.length??1};
+            }}
+            onPointerMove={e=>{
+              const start=lengthDrag.current;
+              if(!start || !e.currentTarget.hasPointerCapture(e.pointerId))return;
+              const length=Math.max(1,Math.min(3,Math.round(10*(start.length+(e.clientY-start.y)/Math.max(28,Math.min(140,(stage.h-PAD-frameH*scale)/2))))/10));
+              useStore.getState().update(projectDraft=>{projectDraft.pages.find(p=>p.id===page.id)!.length=length},"length-"+page.id);
+            }}
+            onLostPointerCapture={()=>{lengthDrag.current=null}}
+            onClick={e=>{
+              if(e.detail===0)useStore.getState().update(d=>{d.pages.find(p=>p.id===page.id)!.length=(page.length??1)>=3?1:Math.min(3,(page.length??1)+0.5)});
+            }}/>}
           {pan && (
             <div
               className="absolute inset-0 z-20 touch-none"

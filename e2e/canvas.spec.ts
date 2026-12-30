@@ -38,7 +38,9 @@ test("free placement: parts land where they are let go, move by dragging the ele
   const b = await rectIn(page, sel);
   expect(b.position).toBe("absolute");
   // a new part is held by its middle
-  expect(Math.abs(centre(b).x - (main.x + 150))).toBeLessThan(2);
+  // A 128 px button held at x=150 is exactly halfway between 4 px grid lines.
+  expect(Math.abs(centre(b).x - (main.x + 150))).toBeLessThanOrEqual(2);
+  expect((b.x-main.x)%4).toBeCloseTo(0, 1);
   expect(Math.abs(centre(b).y - (main.y + 60))).toBeLessThanOrEqual(2);
   expect((b.y-main.y)%4).toBe(0);
   expect((await rectIn(page, "main")).h).toBeGreaterThanOrEqual(b.y + b.h - main.y);
@@ -173,6 +175,7 @@ test("a part dragged from the library is the real part from the moment it leaves
   const frame = (await page.getByTestId("canvas-frame").boundingBox())!;
   await page.mouse.move(tile.x, tile.y);
   await page.mouse.down();
+  await expect.poll(async () => (await copyBox(page))?.html ?? "").toContain("<h3");
   await page.mouse.move(tile.x + 30, tile.y, { steps: 3 });
   await expect.poll(async () => (await copyBox(page))?.html ?? "").toContain("<h3");
   await page.mouse.move(frame.x + 160, frame.y + 60, { steps: 8 });
@@ -211,6 +214,14 @@ test("the page flow shows link arrows and opens a page", async ({ page }) => {
   await page.locator("body").press("f");
   await expect(flow).toBeVisible();
 });
+
+async function waitForJoin(page: Page) {
+  const frame = await canvasFrame(page);
+  await frame.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await Promise.allSettled(document.getAnimations().filter(a => a.id === "join-settle").map(a => a.finished));
+  });
+}
 
 async function moveBy(page: Page, sel: string, x: number, y: number) {
   const a = await onPage(page, centre(await rectIn(page, sel)));
@@ -253,11 +264,12 @@ test("magnetic controls connect and separate with original corners",async({page}
   await dragPart(page,"lib-button",{x:a.x+a.w*1.5+4,y:a.y+a.h/2});
   const pair=".wb-button + .wb-button";
   await expect(canvas(page).locator(pair)).toHaveCount(1);
+  await waitForJoin(page);
   const right=await rectIn(page,pair);
-  expect(right.x-a.x-a.w).toBeCloseTo(2,0);
-  await expect(canvas(page).locator(pair)).toHaveCSS("border-top-left-radius","5px");
+  expect(right.x-a.x-a.w).toBeCloseTo(3,0);
+  await expect(canvas(page).locator(pair)).toHaveCSS("border-top-left-radius","8px");
   await moveBy(page,pair,180,110);
-  await expect(canvas(page).locator(pair)).not.toHaveCSS("border-top-left-radius","5px");
+  await expect(canvas(page).locator(pair)).not.toHaveCSS("border-top-left-radius","8px");
   await expect(canvas(page).locator(".wb-button")).toHaveCount(2);
 });
 
@@ -304,8 +316,10 @@ test("position, height, layer lock, stacking and Alt drag duplication",async({pa
   expect((await rectIn(page,sel)).h).toBeCloseTo(56,0);
   await page.getByTestId("lock-selection").click();
   await moveBy(page,sel,100,100);
+  await expect(page.getByRole("button", {name:"Unlock selection"})).toBeVisible();
   expect((await rectIn(page,sel)).x).toBeCloseTo(330,0);
   await page.getByTestId("lock-selection").click();
+  await expect(px).toBeVisible();
   await page.keyboard.down("Alt");
   await moveBy(page,sel,150,120);
   await page.keyboard.up("Alt");
@@ -314,4 +328,283 @@ test("position, height, layer lock, stacking and Alt drag duplication",async({pa
   await expect(canvas(page).locator(sel).last()).toHaveCSS("z-index",/^[1-9]/);
   await page.getByTestId("back").click();
   await expect(canvas(page).locator(sel).last()).toHaveCSS("z-index","0");
+});
+test("magnetic release settles both corners without a duplicate or a history delay", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:320, y:240});
+  const a = await rectIn(page, ".wb-button");
+  expect([a.w, a.h]).toEqual([128, 56]);
+  const frame = await canvasFrame(page);
+  await frame.evaluate(() => {
+    function observe() {
+      const joins = document.getAnimations().filter(animation => animation.id === "join-settle");
+      if (!joins.length) return void requestAnimationFrame(observe);
+      document.documentElement.dataset.durations = joins.map(animation => animation.effect?.getTiming().duration).join(",");
+    }
+    requestAnimationFrame(observe);
+  });
+  await dragPart(page, "lib-button", {x:centre(a).x + a.w + 16, y:centre(a).y + 5});
+  await expect(frame.locator("html")).toHaveAttribute("data-durations", "340,340");
+  await expect(frame.locator(".wb-button:visible")).toHaveCount(2);
+  await expect.poll(() => copyBox(page)).toBeNull();
+  await page.keyboard.press("Control+z");
+  await expect(frame.locator(".wb-button:visible")).toHaveCount(1);
+});
+
+test("holding a button before moving does not shift its grab point", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await page.getByTestId("zoom-level").click();
+  await dragPart(page, "lib-button", {x:540, y:240});
+  const original = await rectIn(page, ".wb-button");
+  const start = await onPage(page, centre(original));
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  const frame = await canvasFrame(page);
+  await frame.evaluate(async () => {
+    const button = document.querySelector(".wb-button")!;
+    await Promise.allSettled(button.getAnimations().map(animation => animation.finished));
+  });
+  const held = await rectIn(page, ".wb-button");
+  expect(held.w).toBe(original.w);
+  await page.mouse.move(start.x + 80, start.y + 104, {steps:10});
+  await page.mouse.up();
+  const final = await rectIn(page, ".wb-button");
+  expect(final.x - original.x).toBeCloseTo(80,0);
+  expect(final.y - original.y).toBeCloseTo(104,0);
+});
+
+test("connected controls reorder and keep the remaining leading edge on detach", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:320, y:240});
+  const a = await rectIn(page, ".wb-button");
+  const step = a.w + 3;
+  for (const i of [1, 2]) {
+    await dragPart(page, "lib-button", {x:centre(a).x + step*i, y:centre(a).y});
+    await waitForJoin(page);
+  }
+  const controls = canvas(page).locator(".wb-button");
+  const ids = () => controls.evaluateAll(es => es.map(e => e.getAttribute("data-wb-id")));
+  const [first, second, third] = await ids();
+  await moveBy(page, ".wb-button", step*3, 0);
+  await waitForJoin(page);
+  expect(await ids()).toEqual([second, third, first]);
+  await expect(canvas(page).locator(".wb-button + .wb-button")).toHaveCount(2);
+  const before = await rectIn(page, ".wb-button + .wb-button");
+  await moveBy(page, ".wb-button", 0, 140);
+  const after = await rectIn(page, '[data-wb-id="' + third + '"]');
+  expect(after.x).toBeCloseTo(before.x, 0);
+  expect(after.y).toBeCloseTo(before.y, 0);
+  await page.keyboard.press("Control+z");
+  expect(await ids()).toEqual([second, third, first]);
+});
+
+test("PageCraft keeps connected controls editable at the home URL after reload", async ({page}) => {
+  await fresh(page, "blank");
+  expect(new URL(page.url()).pathname).toBe("/");
+  await expect(page.getByTestId("topbar")).toBeVisible();
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:320, y:220});
+  const first = await rectIn(page, ".wb-button");
+  await dragPart(page, "lib-button", {x:centre(first).x + first.w + 3, y:centre(first).y});
+  await waitForJoin(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("wb:project"))).toContain('"magnetic":true');
+  await page.reload();
+  const second = canvas(page).locator(".wb-button + .wb-button");
+  await expect(second).toBeVisible();
+  await second.click();
+  await expect(page.getByTestId("prop-name")).toHaveValue("Button");
+  await moveBy(page, ".wb-button + .wb-button", 130, 150);
+  await expect(canvas(page).locator("main > .wb-button")).toHaveCount(2);
+  await expect(page.getByTestId("export")).toBeVisible();
+});
+
+test("mixed icon and text buttons connect, chips keep their own family", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:300, y:230});
+  const a = await rectIn(page, ".wb-button");
+  await dragPart(page, "lib-iconbutton", {x:a.x + a.w + 25, y:centre(a).y});
+  const pair = ".wb-button + .wb-button--icon";
+  await expect(canvas(page).locator(pair)).toHaveCount(1);
+  await waitForJoin(page);
+  const icon = await rectIn(page, pair);
+  expect(icon.x - a.x - a.w).toBeCloseTo(3, 0);
+  expect(icon.h).toEqual(a.h);
+  await dragPart(page, "lib-chip", {x:icon.x + icon.w + 42, y:centre(icon).y});
+  await expect(canvas(page).locator(".wb-chip")).toHaveCount(1);
+  await expect(canvas(page).locator(".wb-button--icon + .wb-chip")).toHaveCount(0);
+});
+
+test("list rows join vertically and detach into valid lists without shifting", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-listitem", {x:390, y:210});
+  const first = await rectIn(page, ".wb-listitem");
+  await dragPart(page, "lib-listitem", {x:centre(first).x, y:centre(first).y + first.h + 3});
+  await waitForJoin(page);
+  const second = await rectIn(page, "li.wb-listitem + li.wb-listitem");
+  expect(second.y - first.y - first.h).toBeCloseTo(3, 0);
+  await moveBy(page, ".wb-listitem", 170, 230);
+  await expect(canvas(page).locator("ul.wb-list > li.wb-listitem:only-child")).toHaveCount(2);
+  const ys = await canvas(page).locator("li.wb-listitem").evaluateAll(es => es.map(el => el.getBoundingClientRect().top));
+  expect(Math.min(...ys)).toBeCloseTo(second.y, 0);
+});
+
+test("both facing corners morph before release and Escape restores the original", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:300, y:220});
+  const button = canvas(page).locator(".wb-button");
+  const initial = await button.evaluate(el => getComputedStyle(el).borderTopRightRadius);
+  const a = await rectIn(page, ".wb-button");
+  const tile = page.getByTestId("lib-button");
+  await tile.scrollIntoViewIfNeeded();
+  const r = (await tile.boundingBox())!;
+  const end = await onPage(page, {x:centre(a).x + a.w + 3, y:centre(a).y});
+  await page.mouse.move(r.x + r.width/2, r.y + r.height/2);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, {steps:12});
+  const copy = page.frameLocator('[data-testid="drag-layer"]').locator("#wb-copy > *");
+  await expect.poll(() => button.evaluate(el => parseFloat(getComputedStyle(el).borderTopRightRadius))).toBeLessThan(14);
+  await expect.poll(() => copy.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBeLessThan(14);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(button).toHaveCount(1);
+  await expect(button).toHaveCSS("border-top-right-radius", initial);
+});
+
+test("equal spacing wins over grid rounding and Ctrl bypasses joins", async ({page}) => {
+  await fresh(page, "blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page, "lib-button", {x:280, y:200});
+  await dragPart(page, "lib-button", {x:510, y:200});
+  await dragPart(page, "lib-button", {x:746, y:200});
+  const controls = canvas(page).locator(".wb-button");
+  const [a,b,c] = await controls.evaluateAll(es => es.map(el => el.getBoundingClientRect().left).sort((x,y) => x-y));
+  expect(c-b).toBeCloseTo(b-a, 0);
+  const first = await rectIn(page, ".wb-button");
+  await page.keyboard.down("Control");
+  await dragPart(page, "lib-button", {x:centre(first).x + first.w + 3, y:centre(first).y});
+  await page.keyboard.up("Control");
+  await expect(controls).toHaveCount(4);
+  expect(await controls.evaluateAll(es => es.every(el => getComputedStyle(el).position === "absolute"))).toBe(true);
+});
+
+test("a marquee run joins a third button in order and page tidy toggles",async({page})=>{
+  await fresh(page,"blank");
+  await page.getByTestId("nav-add").click();
+  await dragPart(page,"lib-button",{x:220,y:180});
+  await dragPart(page,"lib-button",{x:400,y:180});
+  await dragPart(page,"lib-button",{x:220,y:420});
+  const buttons=canvas(page).locator(".wb-button");
+  const positions=()=>buttons.evaluateAll(els=>els.map(n=>[(n as HTMLElement).offsetLeft,(n as HTMLElement).offsetTop]));
+  const before=await positions();
+  const start=await onPage(page,{x:100,y:100}),end=await onPage(page,{x:510,y:250});
+  await page.mouse.move(start.x,start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x,end.y,{steps:12});
+  await page.mouse.up();
+  await expect(page.getByTestId("group")).toBeVisible();
+  const hold=await onPage(page,centre(await rectIn(page,".wb-button")));
+  await page.mouse.move(hold.x,hold.y);
+  await page.mouse.down();
+  await page.mouse.move(hold.x+131*hold.k,hold.y+240*hold.k,{steps:12});
+  const carried=page.frameLocator('[data-testid="drag-layer"]').locator("[data-batch] > .wb-button");
+  await expect.poll(()=>carried.evaluateAll(nodes=>nodes.length===2?(nodes[1] as HTMLElement).offsetLeft-(nodes[0] as HTMLElement).offsetLeft:0)).toEqual(131);
+  await page.mouse.up();
+  await waitForJoin(page);
+  await expect(canvas(page).locator(".wb-container > .wb-button")).toHaveCount(3);
+  expect((await positions()).map(v=>v[0])).toEqual([0,131,262]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(positions).toEqual(before);
+  await page.keyboard.press("Shift+t");
+  await expect.poll(positions).not.toEqual(before);
+  await page.keyboard.press("Shift+t");
+  await expect.poll(positions).toEqual(before);
+});
+
+test("phone reflows free controls and scrolls, tap and swipe back navigate in preview",async({page})=>{
+  await fresh(page,"blank");
+  const testId=(id:string)=>page.getByTestId(id);
+  await testId("nav-site").click();
+  await testId("new-page-name").fill("Two");
+  await testId("add-page").click();
+  const openScreen=()=>page.locator("summary").filter({hasText:"Screen & swipes"}).click();
+  await openScreen();
+  await page.getByLabel("Screen size").selectOption("phone");
+  await testId("site-panel").getByLabel("Scroll length").fill("2");
+  await testId("site-panel").getByLabel("Destination").first().selectOption("@back");
+  const frame=await canvasFrame(page);
+  await expect.poll(()=>frame.evaluate(()=>[innerWidth,innerHeight,document.body.scrollHeight])).toEqual([412,892,1784]);
+  await testId("pages").locator("li").first().locator("button").first().click();
+  await page.getByLabel("Screen size").selectOption("desktop");
+  await testId("nav-add").click();
+  await dragPart(page,"lib-button",{x:950,y:140});
+  await testId("nav-site").click();
+  await openScreen();
+  await page.getByLabel("Screen size").selectOption("phone");
+  const btn=canvas(page).locator(".wb-button");
+  await expect(btn).toHaveCSS("position","absolute");
+  expect(await btn.evaluate(n=>n.getBoundingClientRect().right)).toBeLessThanOrEqual(413);
+  await btn.click();
+  await page.locator("summary").filter({hasText:"Trigger"}).first().click();
+  await page.locator("#insp-panel").getByLabel("Destination",{exact:true}).selectOption({label:"Two"});
+  await testId("preview").click();
+  await btn.click();
+  await expect(btn).toHaveCount(0);
+  const a=await onPage(page,{x:340,y:300}),b=await onPage(page,{x:50,y:300});
+  await page.mouse.move(a.x,a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x,b.y,{steps:10});
+  await page.mouse.up();
+  await expect(btn).toBeVisible();
+});
+
+test("linked design opens separately and the previous project is retained",async({page})=>{
+  await fresh(page,"blank");
+  const testId=(id:string)=>page.getByTestId(id);
+  await testId("nav-templates").click();
+  const projects=page.locator("details").filter({has:page.locator("summary").filter({hasText:"Projects"})}).first();
+  await projects.locator("summary").first().click();
+  await projects.getByText("Copy share link",{exact:false}).first().click();
+  const input=page.getByLabel("Project link",{exact:true});
+  await expect(input).toHaveValue(/#pc=/);
+  const url=await input.inputValue();
+  await testId("nav-site").click();
+  await testId("site-name").fill("Keep me");
+  page.once("dialog",dialog=>dialog.accept());
+  await page.goto(url);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem("wb:other-projects")??"[]")[0]?.name)).toBe("Keep me");
+  await expect(testId("site-name")).not.toHaveValue("Keep me");
+});
+
+test("provider drafts use an explicit request, support prompt export and undo",async({page})=>{
+  await fresh(page,"blank");
+  const plan={name:"Example",screens:[{name:"Home",device:"phone",parts:[{part:"button",text:"Open",x:32,y:80}]}]};
+  let requests=0;
+  await page.route("https://api.openai.com/**",async route=>{
+    requests++;
+    await route.fulfill({json:{choices:[{message:{content:JSON.stringify(plan)}}]}});
+  });
+  await page.getByTestId("nav-templates").click();
+  await page.locator("summary").filter({hasText:"AI helper"}).click();
+  await page.getByLabel("Model ID").fill("mock");
+  await page.getByLabel("API key").fill("local-test-key");
+  await page.getByLabel("Request",{exact:true}).fill("Make a screen with a button");
+  expect(requests).toBe(0);
+  await page.getByRole("button",{name:/Send to OpenAI/}).click();
+  await expect(canvas(page).locator(".wb-button")).toHaveAccessibleName("Open");
+  expect(requests).toBe(1);
+  await page.getByTestId("export").click();
+  await page.getByTestId("export-dialog").getByText("Prompt",{exact:true}).click();
+  await expect(page.getByLabel("Design prompt")).toHaveValue(/Open/);
+  await page.getByLabel("Prompt language").selectOption("ko");
+  await expect(page.getByLabel("Design prompt")).toHaveValue(/화면/);
+  await page.keyboard.press("Escape");
+  await page.locator("body").press("Control+z");
+  await expect(canvas(page).locator(".wb-button")).toHaveCount(0);
+  expect(await page.evaluate(()=>JSON.stringify(localStorage))).not.toContain("local-test-key");
 });

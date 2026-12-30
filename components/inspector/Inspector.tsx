@@ -4,6 +4,7 @@ import { arrange } from "../arrange";
 import { locked } from "@/lib/selection";
 import { currentPage, useStore, type RightTab } from "@/lib/store";
 import { Button, Icon, IconButton } from "../ui";
+import { Trigger } from "../Triggers";
 import ContentPanel from "./ContentPanel";
 import CssPanel from "./CssPanel";
 import EffectsPanel from "./EffectsPanel";
@@ -91,6 +92,7 @@ export default function Inspector() {
         {tab === "style" && (
           <>
             {nodes.length === 1 && <ContentPanel />}
+            {nodes.length===1 && <Trigger node={first}/>}
             <StylePanel />
           </>
         )}

@@ -45,9 +45,8 @@ export function freeSpot(parent: HTMLElement, at: { x: number; y: number }, size
     const cs = parent.ownerDocument.defaultView!.getComputedStyle(parent);
     const xs = [parseFloat(cs.paddingLeft), W / 2, W - parseFloat(cs.paddingRight)];
     const ys = [parseFloat(cs.paddingTop),parent.clientHeight/2,parent.clientHeight-parseFloat(cs.paddingBottom)];
-    x = Math.round(x/4)*4;
-    y = Math.round(y/4)*4;
-    for (const c of parent.children) {
+    for (const c of [...parent.children].flatMap(el =>
+      el.querySelector(":scope > [data-wb-moving]") ? [...el.children] : [el])) {
       const id = c.getAttribute("data-wb-id");
       if (!id || id === skip || c.hasAttribute("data-wb-moving")) continue;
       const b = c.getBoundingClientRect();
@@ -64,28 +63,48 @@ export function freeSpot(parent: HTMLElement, at: { x: number; y: number }, size
       }
       return out;
     };
-    for (const horizontal of [true,false]) {
-      const axis = horizontal ? "x":"y";
-      const length = horizontal ? "w":"h";
-      const line = peers.filter(b=>horizontal ? Math.abs(y-b.y)<threshold : Math.abs(x-b.x)<threshold).sort((a,b)=>a[axis]-b[axis]);
-      const initial=horizontal?x:y;
-      let delta=threshold;
-      for (let i=1;i<line.length;i++) {
-        const a=line[i-1], b=line[i];
-        const gap=b[axis]-a[axis]-a[length];
-        if (gap<0) continue;
-        for (const [pos,space] of [[b[axis]+b[length]+gap,gap],[a[axis]-gap-size[length],gap],[a[axis]+a[length]+(gap-size[length])/2,(gap-size[length])/2]]) {
-          const diff=Math.abs(pos-initial);
-          if (space<0 || diff>=delta) continue;
-          delta=diff;
-          if(horizontal) x=pos;
-          else y=pos;
-          distance = `Equal gap · ${Math.round(space)} px`;
+    // Match spacing even for controls of different heights on a shared centre line.
+    // Preserve the chosen spacing rather than snapping it again to an unrelated edge.
+    const equalGap = (horizontal: boolean) => {
+      const axis = horizontal ? "x" : "y";
+      const length = horizontal ? "w" : "h";
+      const cross = horizontal ? "y" : "x";
+      const extent = horizontal ? "h" : "w";
+      const initial = horizontal ? x : y;
+      const across = horizontal ? y : x;
+      const limit = horizontal ? W - size.w : Infinity;
+      let match: { at: number; gap: number } | undefined;
+      let delta = threshold;
+      for (const factor of [0, 0.5, 1]) {
+        const line = peers.filter(b => Math.abs(across - b[cross] + factor * (size[extent] - b[extent])) < threshold)
+          .sort((a, b) => a[axis] - b[axis]);
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1], b = line[i];
+          const end = a[axis] + a[length];
+          const gap = b[axis] - end;
+          if (gap < 0) continue;
+          const half = (gap - size[length]) / 2;
+          for (const [candidate, space] of [[b[axis] + b[length] + gap, gap], [a[axis] - gap - size[length], gap], [end + half, half]]) {
+            const diff = Math.abs(candidate - initial);
+            if (space < 0 || candidate < 0 || candidate > limit || diff >= delta) continue;
+            delta = diff;
+            match = { at: candidate, gap: space };
+          }
         }
       }
-    }
-    const bx = best(x, size.w, xs);
-    const by = best(y, size.h, ys);
+      return match;
+    };
+    const horizontal = equalGap(true);
+    const vertical = equalGap(false);
+    if (horizontal) x = horizontal.at;
+    if (vertical) y = vertical.at;
+    const gaps = [horizontal, vertical].flatMap(m => m ? [Math.round(m.gap)] : []);
+    if (gaps.length) distance = "Equal gap · " + gaps.join(" × ") + " px";
+    const bx = !horizontal && best(x, size.w, xs);
+    const by = !vertical && best(y, size.h, ys);
+    // Guides use raw coordinates. Only grid-round axes the guides leave free.
+    if (!horizontal && !bx) x = Math.round(x / 4) * 4;
+    if (!vertical && !by) y = Math.round(y / 4) * 4;
     if (bx) {
       x = bx.line - bx.at;
       guide.x = ox + bx.line;

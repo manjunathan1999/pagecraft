@@ -103,11 +103,11 @@ export const currentPage = (s: Pick<State, "project" | "pageId">): Page => s.pro
  *  page's <main> (or the page itself). Null when nothing may hold it. */
 export function defaultTarget(root: WNode, selection: string[], type: NodeType): { parentId: string; index: number } | null {
   const sel = selection[0] ? findNode(root, selection[0]) : null;
-  if (sel && sel.type !== "tabs" && canContain(sel.type, type)) return { parentId: sel.id, index: sel.children.length };
+  if (sel && !sel.props.magnetic && !sel.props.composite && sel.type !== "tabs" && canContain(sel.type, type)) return { parentId: sel.id, index: sel.children.length };
   for (let cur = sel; cur; ) {
     const parent = findParent(root, cur.id);
     if (!parent) break;
-    if (canContain(parent.type, type)) return { parentId: parent.id, index: parent.children.findIndex((c) => c.id === cur!.id) + 1 };
+    if (!parent.props.magnetic && !parent.props.composite && canContain(parent.type, type)) return { parentId: parent.id, index: parent.children.findIndex((c) => c.id === cur!.id) + 1 };
     cur = parent;
   }
   const main = root.children.find((c) => c.type === "section" && c.props.tag === "main");
@@ -256,15 +256,20 @@ export const useStore = create<Store>()((set, get) => {
       const prev = s.past[s.past.length - 1];
       if (!prev) return;
       set({ project: prev, past: s.past.slice(0, -1), future: [s.project, ...s.future], lastKey: null, pageId: prev.pages.some((p) => p.id === s.pageId) ? s.pageId : prev.pages[0].id });
+      if(currentPage(get()).device!==currentPage(s).device) get().setPage(get().pageId);
     },
     redo: () => {
       const s = get();
       const next = s.future[0];
       if (!next) return;
       set({ project: next, past: [...s.past, s.project], future: s.future.slice(1), lastKey: null, pageId: next.pages.some((p) => p.id === s.pageId) ? s.pageId : next.pages[0].id });
+      if(currentPage(get()).device!==currentPage(s).device) get().setPage(get().pageId);
     },
 
-    setPage: (id) => set({ pageId: id, selection: [] }),
+    setPage: (id) => {
+      const device=get().project.pages.find(p=>p.id===id)?.device;
+      set({pageId:id,selection:[],...(device ? {width:device==="phone"?412:1280,zoom:null}: {})});
+    },
     addPage: (name) => {
       const page = makePage(name);
       const taken = new Set(get().project.pages.map((p) => p.slug));

@@ -2,6 +2,15 @@
 
 A running log of the design decisions and changes made to Pagecraft, and why. Newest work is at the top of each section. Read this before changing drag and drop, free placement or the canvas.
 
+## Correction · Keep PageCraft as the only editor
+
+- The user wants M3E interaction behaviour inside the existing PageCraft website builder. Use the sibling clone as a reference only. Preserve the PageCraft interface, document model, project storage and native exports.
+- Reversed the accidental replacement of the home route. The original Builder opens at `/`. Removed the copied app, duplicate routes, transfer screen, image conversion, imported assets, MCP build and extra test configuration. Restored the original dependency versions and lockfile. No browser storage was cleared or migrated.
+- Retained PageCraft’s own direct dragging, selection, magnetic controls, settling animation, multi-selection, undo and export. The source of these interactions is `components/Canvas.tsx` and its local helpers. Keep added functionality in the native editor.
+- Added a regression test for dropping and joining controls in PageCraft, reloading at the same home URL, selecting in the inspector, separating the controls and keeping export available.
+
+- After rollback, 59 browser tests and 125 unit tests passed, including the new home-route test. TypeScript, lint and the production build passed. Verified the PageCraft toolbar, canvas selection and export control on localhost:3000.
+
 ## Reference
 
 - **Model for the editor's feel: [m3e-canvas](https://github.com/lnkiai/m3e-canvas)** ([live](https://lnkiai.github.io/m3e-canvas/)). Its drag lives in `app/Editor.tsx` (`onItemPointerDown`, `onPartPointerDown`, the `isDragging` effect, `DragState`, `CARRY`, `VANISH_MS`). When in doubt about how something should behave, check how m3e-canvas does it and match that.
@@ -89,7 +98,7 @@ A running log of the design decisions and changes made to Pagecraft, and why. Ne
 
 ## Phase 2 · Magnetic controls
 
-- Free buttons and chips of the same kind can join a horizontal flex row, including insertion between neighbours. Inner corners come from parent CSS so separating restores the original style.
+- Text and icon buttons can share a horizontal flex row. Chips join other chips, including insertion between neighbours. Inner corners come from parent CSS so separating restores the original style.
 - Preview the insertion with a spring-like shift and a Connect hint. Grid is 4 px with sibling, margin and equal-gap snapping. Ctrl/⌘ bypasses all magnets.
 
 ## Phase 3 · Selection and layout
@@ -97,3 +106,95 @@ A running log of the design decisions and changes made to Pagecraft, and why. Ne
 - Drag a rectangle on the page or main background. Shift-drag a section background for the same gesture. Move unlocked siblings together in Free mode. Alt-drag duplicates canvas items. Shift forces flow for a single item. Library Alt-drop remains compatible.
 - Inspector tools include group, ungroup, tidy (16 px row spacing), lock, layer order, size presets and X/Y in parent pixels. Ctrl/⌘ G groups, Shift adds ungroup, brackets change stacking.
 - Explicit groups keep their geometry at the edited breakpoint. Magnetic rows remain separable. Lock state and group flags persist in project JSON.
+
+## Browser checks and follow-up fixes
+
+- Inspector measurements run after the iframe renders a dropped node. Observe its offset parent so X/Y stay available and X tracks the parent width.
+- Capture a locked press on the hit element. Releasing over Main previously selected the parent and the next lock click applied to Main.
+- The canvas tests cover dragging at 47% zoom, split control selection, magnetic join and separation, marquee movement, grouping, tidy, numeric X, height presets, locking, Alt duplication and stacking. A grid drop must align to 4 px and stay within half a grid step of the requested location.
+- Brave (Chromium) ran through Playwright using PLAYWRIGHT_EXECUTABLE_PATH. Without this override Playwright uses its usual browser.
+- Final verification passed all 51 browser tests and 125 unit tests. TypeScript and lint passed. Firefox and Safari were not tested.
+
+## M3E comparison · 1. Reorder and separation
+
+- Measure peers before pickup and calculate slots without the moving item. Crossing another control changes the order. Clamp the row to the parent at the edges.
+- On leading detach keep the next control anchored. On interior detach close the gap. Preserve the source row on cancel. The delete target uses the same departure geometry.
+- Verified in Brave on the live reference and PageCraft. Dragged the first of three controls to the end, verified B-C-A by ID locally, then detached the new first control. The next control stayed within one screen pixel in both editors.
+
+## M3E comparison · 2. Live feedback
+
+- Animate both edges of a connection, including existing neighbours. Use measured radii for pills, spring-like translation for displaced peers, and a reverse transition on departure. Respect reduced motion for these effects.
+- Checked both editors with the pointer held down. Both facing edges narrowed before release and the remaining button rounded before detach. PageCraft retained the original corner style on release. The timing is an approximation, not frame-identical.
+
+## M3E comparison · 3. Connection rules, spacing and snapping
+
+- Matched the connection families in the reference tokens. The library now exposes Icon Button as a button with an icon and accessible label. Text and icon buttons share a row, chips connect with chips, and list items stack vertically in a semantic list.
+- Use 3 px spacing, 8 px inner corners for buttons/lists and 4 px for chips. A connecting button or chip adopts the target height. List rows share their list width. Ctrl/⌘ bypasses connections.
+- Match the reference magnet in canvas coordinates. A 44 × 24 px elliptical threshold and exponent 2.2 give progressively stronger attraction. Use the 700/42/0.55 gap spring with a CSS fallback. Equal spacing now recognises shared centres and trailing edges and outranks unrelated alignment lines.
+- Compared text + icon joining in both editors in Brave. Also verified list stacking and separation locally, including the original position of the second row. These comparisons cover the stated gestures, not every theme, browser or input device.
+- Final build passed 56/56 Playwright tests in Brave and 125/125 unit tests. TypeScript and lint passed. Rechecked live join and separation against M3E with the new spring and progressive attraction. Both facing corners matched one another during hover and the neighbour remained within one screen pixel on release.
+
+## Recorded drag comparison · supersedes the earlier crossing rule
+
+- Recorded the live M3E editor and the production build of PageCraft in isolated Brave profiles at 1500 × 940 and displayed 100% zoom. Captured compositor frames, pointer events and animation-frame geometry. Replayed palette pickup, free move, return, placement, magnetic join, detach, reconnect and reorder with the default button.
+- Palette pickup now starts on mouse or pen press. A stationary click still adds once. Touch keeps its hold threshold. The new library button uses the 128 × 56 medium size and a 24 px add icon. Existing page buttons keep their authored styles. Editor press no longer scales the element before measuring its grab point.
+- Use the analytic carry spring, sample the pointer one 60 Hz interval behind, apply 7 px alignment tolerance before grid rounding, and apply the 4 px grid on release. Remove routine distance and Connect badges over the moving control. The free control selection follows its corner shape, with four edge handles. Connected children have an outline without individual resize handles.
+- Capture the last visible pose before committing a join. The new nodes settle in place over 340 ms with synchronised corners. History commits immediately, interrupting the animation is safe, and reduced motion skips settling. The first implementation snapped to the final pose in a single frame.
+- The recording showed that crossing a neighbour’s centre could fling the carried button a full width ahead. Use the actual insertion slot beyond that neighbour for reorder. This replaces the earlier centre-crossing shortcut. Escape still cancels in PageCraft. The live reference kept moving during an exploratory Escape press.
+- The final comparison contains 672 paired frames from 1,043 M3E and 650 PageCraft compositor captures. Align by press, first and last pointer movement, release and the following 530 ms. The clips use slow motion with matching gesture phases. The third gesture is a normal return drag. Raw capture timing varies with browser load.
+- In these runs the first visible palette copy appeared after 154 ms before and 15 ms after the change. Both joins ended with 8 px facing corners and 3 px logical spacing. Final centre positions differed by up to 2.66 screen pixels on either axis. M3E rendered a nominal 128 px button at 128.58 px. PageCraft rendered it at 128 px. Do not hardcode offsets for this viewport. The comparison covers these desktop button gestures, not universal pixel parity.
+- Verified 58/58 Playwright tests, 125/125 unit tests, production build, type checking and lint. Added checks for immediate pickup, press geometry, two-sided settling, no duplicate, undo and end-slot reorder. Grid tests include the exact half-step case on both axes.
+
+## Native PageCraft work after the M3E comparison
+
+The reference is C:\Projects\m3e-canvas and its README section “Everything it can do”. The app still starts in PageCraft’s Builder. No second editor, replacement route or M3E project files. Existing web templates, responsive breakpoints, layer tree, HTML/CSS/React outputs and the wb:project autosave remain in use. New settings are optional in the version 1 schema.
+
+### Interaction decisions
+
+- In Brave, dragging two palette buttons into a row gave the same 131px logical step in PageCraft and the published M3E editor. This means 128px controls with a 3px gap. Screen pixels differ with zoom. Also checked the local reference sequenceOf and joinRun logic.
+- PageCraft previously skipped magnetic hit testing for multi-drag. Compatible selections now insert together in spatial order. Moving connected children uses the outer coordinate space. Source elements stay hidden while moving. Select by clicking the component, use Layers for individual children, Ctrl to bypass snapping, Shift for flow and Alt to duplicate. Keep PageCraft’s independent responsive sizing.
+- Shift+T or Site → Tidy free layers arranges unlocked free elements, pins bars and FABs and combines nearby compatible controls. Repeat immediately to undo. The original selection tidy stays independent. Avoid reordering website flow content.
+- The browser check moved two selected buttons into a third at offsets 0, 131 and 262. Undo and two successive tidy commands restored the original coordinates.
+
+### README checklist
+
+| Area | PageCraft implementation and scope |
+| --- | --- |
+| Parts | Existing buttons, inputs, menus, media, card, tabs, dialog, loading morph and progress controls. Added a rail, floating toolbar, FAB menu, sheet, box, camera/map placeholders and linear wavy progress. Reuse native compositions and the inspector. FAB menu uses disclosure behaviour, sheet uses a dialog. |
+| Magnetism | Buttons, icon buttons, chips and vertical list rows, preview, separation and multi-item insertion. Magnetic controls remain ordinary PageCraft layers. |
+| Screens | Site → Screen & swipes adds 412×892 and 1280×800 per-page presets, basic free-position reflow and preview bar/rail switching. Keep existing overrides. Named widths are grouped in briefs. Arbitrary web layouts can still need manual responsive adjustment. |
+| Scroll | 1–3× length and bottom grip for device presets. The canvas iframe scrolls, bars pin during preview. |
+| Navigation | Inspector → Style → Trigger for tap, transition, back and notes. Site configures swipes and descriptions. Preview maintains its own history. Swipe and animation playback are editor preview behaviours. Static exports keep ordinary links. |
+| Layers | Existing ordering, locks, groups and clipboard retained. Free multi-select and native undo are reused. |
+| Theme | Seed presets, custom seed, light/dark, three contrast levels, existing font options, global token corners, motion curves and optional system accent in preview with fallback. Browser support for AccentColor varies. |
+| Prompt | Export → Prompt supports single/all pages, Web or Android, English, Japanese, Chinese and Korean labels, editable text, layout hints and notes. User text is preserved. Active screen uses measured bounds, inactive screens use saved styles where available. PNG already exists. |
+| Tidy | Page-wide action and reversible selection layout as described above. |
+| AI | Templates → AI helper sends requests directly to the chosen provider only after pressing Send. User supplies a model ID and key. The key stays in component memory. Parse design responses as restricted part plans. Apply designs and notes through undo history. No real provider credentials used for tests. |
+| Sharing | Compressed URL fragment with a decompression limit. Confirm a trusted external link before opening it as a separate project. The link contains design data. For another machine use a reachable deployment, not localhost. |
+| Projects | Templates → Projects manages the current autosaved project and an archive of other projects. Rename, open, duplicate, delete, import/export JSON and export all. Backup import preserves the active project. Browser storage quota still applies. |
+| MCP | npm run --silent mcp starts PageCraft’s local stdio server. public/agent.md documents design and prompt tools, PAGECRAFT_URL and JSON fallback. Tested a round trip from a plan to a link and back to a prompt. This is a PageCraft format and local command. |
+| Other | Existing guides, 4px grid, history, shortcuts, keyboard library and autosave. Added favorites, manifest and app icons. No offline service worker or install guarantee. |
+| Mobile | Retain PageCraft’s compact bottom sheets. Buttons-only is a library filter. Existing mobile projects remain editable instead of forcing a single-screen restriction. |
+
+The comparison covers tested workflows. It does not establish identical animation timing, every platform, or full M3E feature parity.
+
+### Final verification for this change
+
+- The carried batch now compacts at a valid insertion slot while the pointer is still down. Clearing the slot restores the original relative positions. On release the individual poses feed the existing spring animation. The new test measures the 131px step before and after release.
+- Removed accidental repeated project controls from template cards. Validated shared design isolation, phone reflow, two-screen scroll height, tap navigation, reverse swipe, prompt editing and mock provider draft undo. The mock test checks the accessible button label because its icon glyph is separate from the label.
+- Production build, lint, TypeScript and git diff whitespace checks passed. All 63 Playwright tests passed in Chromium using Brave. All 129 Vitest tests passed. Live provider access, physical phones and installation were not tested.
+
+## README and visual walkthrough
+
+- Reworked the English README around PageCraft’s existing editing and export workflow. Used the local M3E README as a structural reference. The banner uses PageCraft’s own icon and an original vector illustration.
+- Captured the landing editor, mobile breakpoint and linked App kit flow from the local production build in an isolated Brave session. Recorded a real card drag and seed-colour change with a visible pointer overlay. The 7.6-second GIF and screenshots live in docs/readme.
+- Kept setup, shortcuts, export caveats, safe sharing, accessibility checks and local MCP instructions. The quick start points to localhost because a public PageCraft deployment was not verified.
+- Checked the rendered heading IDs, local links, SVG, expandable sections and GIF metadata. No application code or dependencies changed for this documentation update.
+
+## Roadmap maintenance
+
+The README roadmap tracks proposed updates individually. When implementing an item, verify its user-facing behaviour, move the line to “Already available” with a green ✅ and record the check here in the same change. Leave partial or unverified work unchecked. This is a manual documentation step. The roadmap sets no release dates.
+
+## PageCraft favicon
+
+Reused the purple PageCraft mark for a scalable SVG favicon and an ICO fallback with 16, 32 and 48 px sizes. The Apple touch icon uses the existing 192 px PNG. All icon paths use the deployment base path. The production build passed and Brave decoded all three linked icons. A physical home-screen install was not tested.

@@ -7,7 +7,8 @@ import { pageCss } from "@/lib/css";
 import { documentHtml } from "@/lib/render";
 import { Button, Code, CopyButton, IconButton, Seg } from "./ui";
 
-type View = "html" | "css" | "react";
+import { Brief } from "./Brief";
+type View = "prompt" | "html" | "css" | "react";
 
 export default function ExportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const project = useStore((s) => s.project);
@@ -17,7 +18,7 @@ export default function ExportDialog({ open, onClose }: { open: boolean; onClose
   const [busy, setBusy] = useState(false);
   const page = currentPage({ project, pageId });
   const code = useMemo(() => {
-    if (!open) return "";
+    if (!open || view==="prompt") return "";
     if (view === "html") return documentHtml(project, page, { cssHref: `${page.slug}.css` });
     if (view === "css") return pageCss(project, page);
     return reactFiles(project).find((f) => f.path.endsWith(".jsx") && f.content.includes(`./${page.slug}.css`))?.content ?? "";
@@ -98,15 +99,18 @@ export default function ExportDialog({ open, onClose }: { open: boolean; onClose
             { value: "html", label: "HTML" },
             { value: "css", label: "CSS" },
             { value: "react", label: "React" },
+            { value: "prompt", label: "Prompt" },
           ]}
           onChange={setView}
         />
+        {view==="prompt"?<Brief/>:<>
         <div className="min-h-0 flex-1 overflow-auto">
           <Code testId="export-code">{code}</Code>
         </div>
         <div>
           <CopyButton text={code} label={`Copy ${view === "react" ? "React" : view.toUpperCase()}`} />
         </div>
+        </>}
       </div>
     </dialog>
   );

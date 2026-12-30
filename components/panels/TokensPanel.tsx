@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { colord } from "colord";
 import type { ThemeMode, Tokens, ValueToken } from "@/lib/types";
-import { FONT_CHOICES, tokensCss } from "@/lib/tokens";
+import { DEFAULT_TOKENS, FONT_CHOICES, tokensCss } from "@/lib/tokens";
 import { applyScheme, isHexColor, schemeFromSeed, SEED_VARIANTS, type SeedContrast, type SeedVariant } from "@/lib/seed";
 import { useStore } from "@/lib/store";
 import { Button, Code, CopyButton, Field, IconButton, Section, Seg } from "../ui";
@@ -18,6 +18,7 @@ const PREVIEW = ["primary", "primary-container", "secondary-container", "tertiar
 
 /** a whole M3 colour scheme, light and dark, generated from one seed colour */
 function SeedSection() {
+  const dynamic=useStore(s=>s.project.dynamicColor);
   const primary = useStore((s) => s.project.tokens.colors.find((c) => c.name === "primary")?.light);
   const update = useStore((s) => s.update);
   const toast = useStore((s) => s.showToast);
@@ -28,6 +29,10 @@ function SeedSection() {
 
   return (
     <Section title="Theme from a seed colour" open testId="section-seed">
+      <div className="flex justify-between">
+        {["#6750A4","#006A6A","#365CAA","#8C4156","#815512","#446732","#735573"].map(color=>
+          <button type="button" key={color} aria-label={"Seed "+color} className="size-6 rounded-full" style={{background:color}} onClick={()=>setSeed(color)}/>)}
+      </div>
       <div className="flex items-end gap-2">
         <input type="color" className="ui-swatch" aria-label="Seed colour" value={isHexColor(seed) ? seed.toLowerCase() : "#000000"} onChange={(e) => setSeed(e.target.value)} data-testid="seed-color" />
         <Field label="Seed (hex)">
@@ -43,6 +48,7 @@ function SeedSection() {
           ))}
         </select>
       </Field>
+      <label className="text-xs"><input type="checkbox" checked={!!dynamic} onChange={e=>update(d=>{d.dynamicColor=e.target.checked})}/> Dynamic color in preview & prompt</label>
       <Seg<SeedContrast>
         label="Contrast"
         value={contrast}
@@ -114,6 +120,20 @@ export default function TokensPanel() {
   const css = tokensCss(tokens, themeMode);
   return (
     <div data-testid="tokens-panel">
+      <Section title="Global shape & motion">
+        <Field label="Corners"><select className="ui-select" value="" onChange={e=>setT(d=>{
+          for(const token of d.radius) if(token.name!=="none") token.value=e.target.value==="rounded"?
+            DEFAULT_TOKENS.radius.find(r=>r.name===token.name)?.value??token.value:e.target.value;
+        },"all-radius")}>
+          <option value="" disabled>Apply to all</option><option value="0px">Square</option><option value="rounded">Rounded</option><option value="999px">Full</option>
+        </select></Field>
+        <Field label="Motion"><select className="ui-select" value="" onChange={e=>setT(d=>{
+          for(const token of d.easings) token.value=e.target.value==="standard"?
+            DEFAULT_TOKENS.easings.find(r=>r.name===token.name)?.value??token.value:"linear(0, .36 12%, .78 25%, 1.04 43%, 1.015 65%, 1)";
+        },"all-motion")}>
+          <option value="" disabled>Apply to all</option><option value="standard">Standard</option><option value="expressive">Expressive</option>
+        </select></Field>
+      </Section>
       <div className="grid gap-2 p-4">
         <span className="text-[12px] font-medium text-ui-on-surface-variant">Exported theme</span>
         <Seg<ThemeMode>

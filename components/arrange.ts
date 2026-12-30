@@ -3,6 +3,7 @@ import { findNode, findParent, wrapNodes } from "@/lib/tree";
 import type { WNode } from "@/lib/types";
 import { canContain } from "@/lib/types";
 import { composite, locked } from "@/lib/selection";
+import { joinRow } from "./magnet";
 import { elOf } from "./dnd";
 import { isFree, placeFree, styleAt } from "./freePlace";
 
@@ -27,9 +28,14 @@ export function layoutSelection(root: WNode, ids: string[], d: Document) {
 export type Layout = NonNullable<ReturnType<typeof layoutSelection>>;
 export function selectionHTML(layout: Layout) {
   const wrap=layout.host.ownerDocument.createElement("div");
+  wrap.dataset.batch="";
+  const horizontal=[...layout.items].sort((a,b)=>a.x-b.x || a.y-b.y);
+  const vertical=[...layout.items].sort((a,b)=>a.y-b.y || a.x-b.x);
   for (const b of layout.items) {
     const copy=b.el.cloneNode(true) as HTMLElement;
     Object.assign(copy.style,{position:"absolute",left:b.x-layout.x+"px",top:b.y-layout.y+"px",width:b.w+"px",height:b.h+"px",margin:"0",maxWidth:"none"});
+    copy.style.setProperty("--run-x",String(horizontal.indexOf(b)));
+    copy.style.setProperty("--run-y",String(vertical.indexOf(b)));
     wrap.appendChild(copy);
   }
   return wrap.outerHTML;
@@ -118,4 +124,85 @@ export function arrange(action:"group"|"ungroup"|"front"|"back"|"tidy") {
 }
 function groupSize(n:WNode,bp:ReturnType<typeof bpOfWidth>,width:number) {
   (n.styles[bp]??={}).width=width+"px";
+}
+
+/** Only move free layers. Flow content, groups and locked subtrees keep their layout. */
+export function tidyPage() {
+  const s=useStore.getState();
+  const bp=bpOfWidth(s.width);
+  const key="tidy-"+s.pageId+"-"+bp;
+  if (s.lastKey===key) return s.undo();
+  const doc=document.querySelector<HTMLIFrameElement>('[data-testid="canvas-frame"]')?.contentDocument;
+  if (!doc || s.play) return;
+  const root=currentPage(s).root;
+  const layouts:Layout[]=[];
+  function collect(n:WNode) {
+    if(n.props.locked || composite(n) || n.props.magnetic) return;
+    const ids=n.children.filter(c=>!c.props.locked && isFree(c,bp)).map(c=>c.id);
+    if(ids.length){
+      const l=layoutSelection(root,ids,doc!);
+      if(l) layouts.push(l);
+    }
+    for(const c of n.children) if(!isFree(c,bp)) collect(c);
+  }
+  collect(root);
+  if(!layouts.length) return s.showToast("No free layers to tidy");
+  s.updateRoot(tree=>{
+    for(const {items,parent,width,host} of layouts){
+      const box=findNode(tree,parent.id)!;
+      const parts=items.map(i=>({...i,n:findNode(box,i.id)!})).sort((a,b)=>a.y-b.y);
+      const put=(n:WNode,x:number,y:number)=>placeFree(n,bp,Math.max(0,x)*100/width,Math.round(y));
+      let y=16;
+      const bottom=parts.filter(p=>p.n.props.part==="nav" || p.n.name==="Navigation bar");
+      const fabs=parts.filter(p=>p.n.type==="fab");
+      for(const p of parts.filter(item=>item.n.props.part==="bar" || item.n.name==="Top app bar")){
+        put(p.n,0,y-16);
+        (p.n.styles[bp]??={}).width="100%";
+        y+=p.h;
+      }
+      const rest=parts.filter(p=>!fabs.includes(p)&&!bottom.includes(p)&&p.n.props.part!=="bar"&&p.n.name!=="Top app bar");
+      while(rest.length){
+        const a=rest.shift()!;
+        const row=[a];
+        let right=a.x+a.w;
+        if(a.n.type==="list" && a.n.props.magnetic){
+          let last=a.y+a.h;
+          for(const b of [...rest]){
+            if(b.n.type!=="list" || !b.n.props.magnetic || Math.abs(a.x-b.x)>24 || Math.abs(b.y-last)>44) continue;
+            a.n.children.push(...b.n.children);
+            box.children=box.children.filter(n=>n.id!==b.id);
+            rest.splice(rest.indexOf(b),1);
+            last=b.y+b.h;
+            a.h+=b.h+3;
+          }
+        }
+        if(a.n.type==="button"||a.n.type==="chip"){
+          const near=rest.filter(b=>b.n.type===a.n.type && Math.abs(b.y-a.y)<24).sort((b,c)=>b.x-c.x);
+          let used=a.w;
+          for(const b of near){
+            if(b.x-right>44 || b.x+b.w<a.x-44 || used+3+b.w>width-32) continue;
+            row.push(b);
+            rest.splice(rest.indexOf(b),1);
+            used+=3+b.w;
+            right=Math.max(right,b.x+b.w);
+          }
+        }
+        row.sort((b,c)=>b.x-c.x);
+        const h=Math.max(...row.map(b=>b.h));
+        if(row.length===1) put(a.n,16,y);
+        else {
+          const [head,...tail]=row;
+          const ids=tail.map(b=>b.id);
+          box.children=box.children.filter(n=>!ids.includes(n.id));
+          joinRow(tree,box.id,tail[0].n,{id:head.id,index:1,left:1600/width,top:y,
+            vertical:false,box:{x:16,y,w:head.w,h},start:0,last:true,pull:1,peers:[]},bp,null,tail.slice(1).map(b=>b.n));
+        }
+        y+=h+16;
+      }
+      for(const p of fabs){y=Math.max(y,host.clientHeight-bottom.reduce((v,b)=>v+b.h,0)-p.h-16);put(p.n,width-p.w-16,y);y+=p.h+16;}
+      y=Math.max(y,host.clientHeight-bottom.reduce((v,b)=>v+b.h,0));
+      for(const p of bottom){put(p.n,0,y);(p.n.styles[bp]??={}).width="100%";y+=p.h;}
+      if(y>host.clientHeight) (box.styles[bp]??={})["min-height"]=Math.ceil(y)+"px";
+    }
+  },key);
 }

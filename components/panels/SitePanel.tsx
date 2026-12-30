@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useStore } from "@/lib/store";
+import { ScreenOptions } from "../Triggers";
+import { tidyPage } from "../arrange";
 import { SHORTCUTS } from "../shortcuts";
 import { Button, Field, IconButton, Section } from "../ui";
 
@@ -21,6 +23,7 @@ export default function SitePanel() {
   return (
     <div data-testid="site-panel">
       <Section title="Site" open>
+        <Button icon="auto_awesome" variant="tonal" onClick={tidyPage}>Tidy free layers · ⇧T</Button>
         <Field label="Site name">
           <input className="ui-input" value={project.name} onChange={(e) => update((d) => void (d.name = e.target.value), "site:name")} data-testid="site-name" />
         </Field>
@@ -78,6 +81,7 @@ export default function SitePanel() {
         <p className="text-[12px] text-ui-on-surface-variant">Link pages with an href of their file name, e.g. about.html.</p>
       </Section>
 
+      <ScreenOptions/>
       <Section title="Global CSS">
         <Field label="Applies to every page" hint="Lands in @layer user. Use tokens: var(--color-primary), var(--space-4)…">
           <textarea className="ui-textarea min-h-[180px]" value={project.globalCss} placeholder={GLOBAL_EXAMPLE} spellCheck={false} onChange={(e) => update((d) => void (d.globalCss = e.target.value), "site:css")} data-testid="global-css" />

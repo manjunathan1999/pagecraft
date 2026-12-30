@@ -1,3 +1,4 @@
+import { openShared } from "./projects";
 import { parseProject } from "@/lib/schema";
 import { DEVICE_WIDTHS, useStore, type LeftTab, type RightTab } from "@/lib/store";
 
@@ -54,9 +55,15 @@ export function startPersistence(): () => void {
       flush();
     }
   };
+  let active=true;
+  const onLink=()=>{if(location.hash.startsWith("#pc="))void openShared(location.href,()=>active)};
+  window.addEventListener("hashchange",onLink);
+  onLink();
   window.addEventListener("pagehide", onHide);
   return () => {
     unsub();
+    active=false;
+    window.removeEventListener("hashchange",onLink);
     window.removeEventListener("pagehide", onHide);
     onHide();
   };

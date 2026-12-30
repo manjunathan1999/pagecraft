@@ -1,5 +1,5 @@
 import { locked } from "@/lib/selection";
-import { arrange } from "./arrange";
+import { arrange, tidyPage } from "./arrange";
 import { bpOfWidth, currentPage, DEVICE_WIDTHS, useStore, zoomStep } from "@/lib/store";
 import { findNode, findParent } from "@/lib/tree";
 import { elOf } from "./dnd";
@@ -10,6 +10,7 @@ const editable = (t: EventTarget | null) =>
   t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]');
 
 export const SHORTCUTS: { keys: string; action: string }[] = [
+  { keys: "Shift T", action: "Tidy free layers · repeat to undo" },
   { keys: "Ctrl/⌘ Z", action: "Undo" },
   { keys: "Ctrl/⌘ Shift Z · Ctrl Y", action: "Redo" },
   { keys: "Delete · Backspace", action: "Delete selection" },
@@ -84,6 +85,7 @@ export function handleKey(e: KeyboardEvent): boolean {
     if (!mod && k === "p") return run(() => s.setPlay(false));
     return false;
   }
+  if (!mod && !e.altKey && e.shiftKey && k === "t" && s.view==="canvas") return run(tidyPage);
   if (mod && k === "d") return run(s.duplicateSelection);
   if (mod && k === "c" && s.selection.length) return run(s.copySelection);
   if (mod && k === "v" && s.clipboard.length) return run(s.paste);

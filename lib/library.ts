@@ -217,7 +217,7 @@ export const dateField = (type: "date" | "time" = "date") =>
 const iconButton = (name: string, icon: string, label: string) => makeNode("button", name, { icon, ariaLabel: label }, [], { "background-color": "transparent", color: C("on-surface-variant") });
 
 export const topAppBar = () =>
-  makeNode("container", "Top app bar", { composite: true,  tag: "header" }, [
+  makeNode("container", "Top app bar", { part:"bar", composite: true,  tag: "header" }, [
     iconButton("Menu button", "menu", "Open menu"),
     makeNode("text", "Title", { text: "Title" }, [], { flex: "1", "min-width": "0", color: C("on-surface"), "font-size": textVar("title"), "font-weight": "500", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" }),
     iconButton("Search button", "search", "Search"),
@@ -232,12 +232,55 @@ const NAV_BAR_CSS = `& .wb-button { flex: 1; flex-direction: column; gap: var(--
 
 export const navigationBar = () => {
   const dest = (label: string, icon: string) => makeNode("button", `${label} destination`, { text: label, icon, href: "#" });
-  const bar = makeNode("container", "Navigation bar", { composite: true,  tag: "nav", ariaLabel: "Primary" }, [dest("Home", "home"), dest("Search", "search"), dest("Saved", "favorite"), dest("Settings", "settings")], {
+  const bar = makeNode("container", "Navigation bar", { part:"nav", composite: true,  tag: "nav", ariaLabel: "Primary" }, [dest("Home", "home"), dest("Search", "search"), dest("Saved", "favorite"), dest("Settings", "settings")], {
     display: "flex", "align-items": "stretch", "background-color": C("surface-container"),
   });
   bar.customCss = NAV_BAR_CSS;
   return bar;
 };
+
+function navigationRail(){
+  const n=navigationBar();
+  n.name="Navigation rail";
+  n.props.part="rail";
+  Object.assign(n.styles.base!,{width:"88px","flex-direction":"column","min-height":"400px"});
+  return n;
+}
+
+function bottomSheet(){
+  const n=modal();
+  n.name="Bottom sheet";
+  n.props.part="sheet";
+  n.props.trigger="Open sheet";
+  n.customCss="& .wb-dialog { margin:auto auto 0; border-radius:var(--radius-xl) var(--radius-xl) 0 0; width:min(100%,640px); }";
+  return n;
+}
+
+function fabMenu(){
+  const n=makeNode("accordion","FAB menu",{summary:"Create",part:"menu"},[
+    makeNode("button","Photo",{text:"Photo",icon:"photo_camera"}),
+    makeNode("button","Note",{text:"Note",icon:"edit"}),
+  ],{width:"fit-content","border-radius":radiusVar("xl"),"background-color":C("primary-container")});
+  n.customCss="& summary { min-height:56px; color:var(--color-on-primary-container); } & .wb-accordion-body { display:grid; gap:8px; }";
+  return n;
+}
+
+function mediaPlaceholder(map:boolean){
+  const name=map?"Map":"Camera";
+  return makeNode("container",name,{composite:true,ariaLabel:name+" placeholder"},[
+    makeNode("icon",name+" icon",{icon:map?"location_on":"photo_camera"},[],{"font-size":"48px"}),
+    text(name),
+  ],{width:"320px","aspect-ratio":"4 / 3",display:"flex","flex-direction":"column","align-items":"center","justify-content":"center","border-radius":radiusVar("lg"),color:C("on-surface-variant"),"background-color":C("surface-container-high"),
+    ...(map?{"background-image":"repeating-linear-gradient(35deg, transparent 0 44px, var(--color-surface) 44px 50px), repeating-linear-gradient(125deg, transparent 0 70px, var(--color-surface) 70px 78px)"}:{})});
+}
+
+function wavy(){
+  const n=progress("linear",60);
+  n.name="Wavy progress";
+  n.styles.base={width:"256px",height:"12px"};
+  n.customCss="& { mask: radial-gradient(10px 7px at 50% 100%, transparent 54%,black 58% 94%,transparent 100%) 0 0/32px 50% repeat-x,radial-gradient(10px 7px at 50% 0%,transparent 54%,black 58% 94%,transparent 100%) 16px 100%/32px 50% repeat-x; }";
+  return n;
+}
 
 export const carousel = () =>
   makeNode(
@@ -286,6 +329,7 @@ export const LIBRARY: LibraryItem[] = [
   { key: "modal", label: "Modal", icon: "open_in_new", group: "Components", make: modal },
   { key: "tabs", label: "Tabs", icon: "tab", group: "Components", make: tabs },
   { key: "accordion", label: "Accordion", icon: "expand_all", group: "Components", make: accordion },
+  m3("iconbutton", "Icon Button", "radio_button_checked", () => makeNode("button", "Icon Button", { icon: "favorite", ariaLabel: "Favorite" }, [], { width: "56px", height: "56px" })),
   m3("chip", "Chip", "label", () => makeNode("chip","Chip",{text:"Chip"})),
   m3("chips", "Chips", "label", chips),
   m3("toggles", "Toggle buttons", "touch_app", toggleButtons),
@@ -311,12 +355,24 @@ export const LIBRARY: LibraryItem[] = [
   m3("time", "Time field", "schedule", () => dateField("time")),
   m3("top-app-bar", "Top app bar", "web_asset", topAppBar),
   m3("navigation-bar", "Navigation bar", "bottom_app_bar", navigationBar),
+  m3("box","Box","check_box_outline_blank",()=>makeNode("container","Box",{},[],{width:"180px","min-height":"120px","background-color":C("surface-container-high"),"border-radius":radiusVar("lg")})),
+  m3("navigation-rail","Navigation rail","view_sidebar",navigationRail),
+  m3("toolbar","Floating toolbar","construction",()=>makeNode("container","Floating toolbar",{composite:true,part:"toolbar"},[
+    iconButton("Edit","edit","Edit"),iconButton("Favorite","favorite","Favorite"),iconButton("Share","share","Share")
+  ],{display:"inline-flex",gap:"4px",padding:"8px","border-radius":radiusVar("full"),"background-color":C("surface-container-high"),"box-shadow":shadowVar("2")})),
+  m3("fab-menu","FAB menu","add_circle",fabMenu),
+  m3("bottom-sheet","Bottom sheet","bottom_app_bar",bottomSheet),
+  m3("map","Map","location_on",()=>mediaPlaceholder(true)),
+  m3("camera","Camera","photo_camera",()=>mediaPlaceholder(false)),
+  m3("progress-wavy","Wavy progress","waves",wavy),
   m3("carousel", "Carousel", "view_carousel", carousel),
   basic("section", "Section", () => section("Section", [inner([heading("Section title"), text("Section text.")], { display: "flex", "flex-direction": "column", gap: S("4") })]), "check_box_outline_blank"),
   basic("container", "Container", () => makeNode("container", "Container", {}, [], { display: "flex", "flex-direction": "column", gap: S("4"), padding: S("4") }), "select_all"),
   basic("heading", "Heading", () => heading("Heading"), "title"),
   basic("text", "Text", () => text("Write something here."), "notes"),
-  basic("button", "Button", () => button("Button"), "radio_button_unchecked"),
+  basic("button", "Button", () => makeNode("button", "Button", { text: "Button", icon: "add" }, [], {
+    width: "128px", height: "56px", "min-height": "40px", "font-size": "16px", "padding-inline": "16px", "--wb-button-icon-size": "24px",
+  }), "radio_button_unchecked"),
   basic("link", "Link", () => makeNode("link", "Link", { text: "Link text", href: "#" }), "link"),
   basic("image", "Image", () => makeNode("image", "Image", { src: placeholderSrc(), alt: "Describe the image" }, [], { width: "100%", "aspect-ratio": "16 / 9", "object-fit": "cover", "border-radius": radiusVar("lg") }), "image"),
   basic("input", "Input", () => makeNode("input", "Input", { label: "Label", name: "field", placeholder: "Placeholder" }), "input"),

@@ -1,0 +1,13 @@
+{
+  "name": "PageCraft",
+  "short_name": "PageCraft",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fffbfe",
+  "theme_color": "#6750a4",
+  "icons": [
+    {"src":"pagecraft-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"pagecraft-512.png","type":"image/png","sizes":"512x512"}
+  ]
+}

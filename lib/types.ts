@@ -146,6 +146,11 @@ export type NodeProps = {
   focusable?: boolean;
   composite?: boolean;
   magnetic?: boolean;
+  note?: string;
+  transition?: Transition;
+  back?: boolean;
+  part?: "bar" | "nav" | "rail" | "toolbar" | "sheet" | "menu";
+
   locked?: boolean;
 };
 
@@ -183,7 +188,13 @@ export type ThemeMode = "light" | "dark" | "system";
 
 export type Keyframes = { name: string; css: string };
 
-export type Page = { id: string; name: string; slug: string; root: WNode };
+export const transitions = ["none","left","right","up","down","fade","expand"] as const;
+export type Transition = typeof transitions[number];
+export type Direction = "left"|"right"|"up"|"down";
+export type Page = { id: string; name: string; slug: string; root: WNode;
+  device?: "phone"|"desktop"; length?: number;
+  swipes?: Partial<Record<Direction,{to:string;transition:Transition}>>;
+};
 
 export type Project = {
   version: 1;
@@ -192,6 +203,7 @@ export type Project = {
   lang: string;
   description: string;
   tokens: Tokens;
+  dynamicColor?:boolean;
   themeMode: ThemeMode;
   globalCss: string;
   keyframes: Keyframes[];
