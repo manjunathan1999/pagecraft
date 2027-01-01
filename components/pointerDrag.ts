@@ -74,6 +74,7 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
   let travelled = false;
   let ready = !touch || !!opts.touchNow;
   let raf = 0;
+  let dirty = false;
   /* in the builder the canvas frame stops taking the pointer; a press inside the frame keeps it */
   const root = frame ? win.document.documentElement : document.documentElement;
   const pressAttr = frame ? "data-wb-pressing" : "data-pressing";
@@ -96,7 +97,8 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
   };
   const tick = () => {
     raf = requestAnimationFrame(tick);
-    if (dropHost.current?.edgeScroll(x, y)) update();
+    const scrolled = dropHost.current?.edgeScroll(x, y);
+    if (dirty || scrolled) { dirty = false; update(); }
   };
   const capture = () => {
     try {
@@ -133,7 +135,7 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
     ({ x, y } = at(ev));
     const dist = Math.hypot(x - sx, y - sy);
     if (dist >= START_PX) travelled = true;
-    if (active) return update();
+    if (active) { dirty = true; return; }
     if (!ready) {
       if (dist > HOLD_SLOP_PX) end(false);
       return;
@@ -144,6 +146,8 @@ export function pressToDrag(e: Press & { currentTarget: EventTarget | null }, so
     if (ev.pointerId !== id) return;
     mods(ev);
     ({ x, y } = at(ev));
+    // Flush the final pointer position before committing the drop.
+    if (active) update();
     end(true);
   };
   const cancelled = (ev: PointerEvent) => {
