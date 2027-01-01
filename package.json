@@ -10,7 +10,7 @@
   "scripts": {
     "predev": "node scripts/vendor.mjs",
     "dev": "next dev",
-    "mcp": "tsc -p scripts/tsconfig.mcp.json && node node_modules/.cache/pagecraft-mcp/scripts/mcp.js",
+    "mcp": "node scripts/mcp-launch.cjs",
     "prebuild": "node scripts/vendor.mjs",
     "build": "next build",
     "start": "node scripts/serve.mjs",

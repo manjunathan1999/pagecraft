@@ -11,7 +11,7 @@
 
 ### Changed
 
-- **Drag and drop** works like m3e-canvas and uses pointer events instead of the browser's HTML drag.
+- **Drag and drop** uses pointer events instead of the browser's HTML drag.
   - Press an element and drag: it lifts out of the page, and its real copy follows the pointer on a spring, above every panel. There is no grip, no label pill, and no faded copy or outline left behind.
   - A library part is the real part from the moment it leaves its tile.
   - Drop on the dedicated delete zone to remove an element. A cancelled element glides back, and a cancelled new part shrinks away.

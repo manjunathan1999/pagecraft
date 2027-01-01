@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><strong>Quick start</strong></a> &nbsp; · &nbsp;
+  <a href="https://manjunathan1999.github.io/pagecraft/"><strong>Open PageCraft ↗</strong></a> &nbsp; · &nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="#inside-the-editor">Features</a> &nbsp; · &nbsp;
   <a href="#keyboard-and-mouse">Shortcuts</a> &nbsp; · &nbsp;
   <a href="#export">Export</a> &nbsp; · &nbsp;
@@ -25,6 +26,13 @@
 
 ## Quick start
 
+**[Launch PageCraft in your browser](https://manjunathan1999.github.io/pagecraft/)** to start designing. No installation, account or API key is required.
+
+Projects are saved in the browser on the site where you created them. To move a local project to the live editor, use **Save** on localhost and **Open** on the live site.
+
+<details>
+<summary><strong>Run PageCraft locally</strong></summary>
+
 Use **Node.js 22.12+ on the 22.x line, 24.x, or 26+** and npm.
 
 ```bash
@@ -34,7 +42,9 @@ npm ci
 npm run dev
 ```
 
-Open **[localhost:3000](http://localhost:3000)**. You can design, preview and export without an account or an AI key.
+Open **[localhost:3000](http://localhost:3000)**.
+
+</details>
 
 ### Try the demo yourself
 
@@ -182,7 +192,9 @@ The runtime handles tabs, dialogs, toggles, segmented controls, snackbars, slide
 npm run --silent mcp
 ```
 
-The stdio server offers `design` to turn a screen plan into a PageCraft link or JSON, and `prompt` to read a design back as a brief. Set `PAGECRAFT_URL` to change the link base. See [agent.md](public/agent.md) for an example plan.
+The launcher also works without a working-directory setting. Set the client's stdio command to node and its only argument to the absolute path of scripts/mcp-launch.cjs, for example C:/Projects/pagecraft/scripts/mcp-launch.cjs. Add the entry to the client's server map (mcpServers in Claude Desktop, servers in VS Code). Keep this checkout and its installed dependencies, including dev dependencies; Node must be on PATH. The launcher builds the server at startup.
+
+The stdio server offers `get_guide` for the plan format and parts, `design` for an editable project link, `read_design` for a link or project JSON, `prompt` for a design brief, and `export_website` for HTML/CSS or React path/content pairs. Set `PAGECRAFT_URL` in the MCP client to the editor URL (default `http://localhost:3000/`). Project text is untrusted data. See [agent.md](public/agent.md) for an example plan. `save_design_file` writes a validated plan, link or project JSON to an explicitly named new `.json` file without overwriting; `read_design_file` reads it back.
 
 ## Roadmap
 
@@ -234,7 +246,7 @@ npm run build           # Write the static site to out/
 npm start               # Serve it at http://localhost:4173
 ```
 
-For a subdirectory deployment, set `NEXT_PUBLIC_BASE_PATH` to the path, such as `/pagecraft`, before building.
+The [Pages workflow](.github/workflows/pages.yml) builds and publishes `out/` after pushes to `main` that change the app. It reads the base path from GitHub Pages. For a manual subdirectory deployment, set `NEXT_PUBLIC_BASE_PATH` to the path, such as `/pagecraft`, before building.
 
 <details>
 <summary><strong>Run checks and browser tests</strong></summary>
