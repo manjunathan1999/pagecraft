@@ -87,8 +87,7 @@ function paint() {
 function tick(t: number) {
   const dt = Math.max(0, Math.min(0.064, (t - last) / 1000));
   last = t;
-  // The reference updates its motion values on the render clock. Sample
-  // pointer targets one 60 Hz render interval behind, even on high-Hz displays.
+  // Apply queued pointer targets on the next render frame.
   while (targets.length && targets[0].time <= t) {
     const target = targets.shift()!;
     pose.x.to = target.x;
@@ -171,7 +170,7 @@ export function liftCopy(o: Lift) {
 /** moves the copy towards (x, y), its top-left corner in the builder window; `bin` dims and shrinks it */
 export function carry(x: number, y: number, bin = false) {
   if (!copyOf()) return;
-  targets.push({x, y, time: performance.now() + 1000 / 60});
+  targets.push({x, y, time: performance.now()});
   pose.scale.to = bin ? 0.84 : 1;
   pose.fade.to = bin ? 0.4 : 1;
   run();

@@ -325,7 +325,10 @@ export const LIBRARY: LibraryItem[] = [
   { key: "form", label: "Form", icon: "contact_mail", group: "Blocks", make: contactForm },
   { key: "footer", label: "Footer", icon: "bottom_navigation", group: "Blocks", make: footer },
   { key: "card", label: "Card", icon: "crop_portrait", group: "Components", make: () => card() },
-  { key: "buttons", label: "Buttons", icon: "smart_button", group: "Components", make: () => row([button("Primary"), button("Tonal", "tonal"), button("Outlined", "outlined")]) },
+  { ...basic("button", "Button", () => makeNode("button", "Button", { text: "Button", icon: "add" }, [], {
+    width: "128px", height: "56px", "min-height": "40px", "font-size": "16px", "padding-inline": "16px", "--wb-button-icon-size": "24px",
+  }), "radio_button_unchecked"), group: "Components" },
+  { key: "buttons", label: "Button row", icon: "smart_button", group: "Components", make: () => row([button("Primary"), button("Tonal", "tonal"), button("Outlined", "outlined")]) },
   { key: "modal", label: "Modal", icon: "open_in_new", group: "Components", make: modal },
   { key: "tabs", label: "Tabs", icon: "tab", group: "Components", make: tabs },
   { key: "accordion", label: "Accordion", icon: "expand_all", group: "Components", make: accordion },
@@ -370,9 +373,6 @@ export const LIBRARY: LibraryItem[] = [
   basic("container", "Container", () => makeNode("container", "Container", {}, [], { display: "flex", "flex-direction": "column", gap: S("4"), padding: S("4") }), "select_all"),
   basic("heading", "Heading", () => heading("Heading"), "title"),
   basic("text", "Text", () => text("Write something here."), "notes"),
-  basic("button", "Button", () => makeNode("button", "Button", { text: "Button", icon: "add" }, [], {
-    width: "128px", height: "56px", "min-height": "40px", "font-size": "16px", "padding-inline": "16px", "--wb-button-icon-size": "24px",
-  }), "radio_button_unchecked"),
   basic("link", "Link", () => makeNode("link", "Link", { text: "Link text", href: "#" }), "link"),
   basic("image", "Image", () => makeNode("image", "Image", { src: placeholderSrc(), alt: "Describe the image" }, [], { width: "100%", "aspect-ratio": "16 / 9", "object-fit": "cover", "border-radius": radiusVar("lg") }), "image"),
   basic("input", "Input", () => makeNode("input", "Input", { label: "Label", name: "field", placeholder: "Placeholder" }), "input"),

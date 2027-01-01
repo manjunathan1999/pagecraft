@@ -198,3 +198,46 @@ The README roadmap tracks proposed updates individually. When implementing an it
 ## PageCraft favicon
 
 Reused the purple PageCraft mark for a scalable SVG favicon and an ICO fallback with 16, 32 and 48 px sizes. The Apple touch icon uses the existing 192 px PNG. All icon paths use the deployment base path. The production build passed and Brave decoded all three linked icons. A physical home-screen install was not tested.
+## Recent PageCraft decisions and MCP report
+
+### Project direction
+
+PageCraft remains a website builder: its editable projects can be used to build and export websites, not just generate prompts. Functionality was compared with a separate canvas, but PageCraft keeps its own appearance and website-building purpose. The final MCP setup was implemented independently; copied setup material was removed from the project.
+
+### Canvas and drag decisions
+
+In `components/pointerDrag.ts`, pointer moves mark the drag as dirty and hover/preview work is coalesced into the existing animation-frame loop. Edge scrolling continues to update, and pointer-up flushes the latest coordinates before the drop. This bounded change aims to reduce redundant work without changing the website model.
+
+TypeScript, lint and 120 Vitest tests passed after the change. A selected Playwright canvas suite passed three tests. Manual checks in Brave covered adding and moving a card on desktop and adding one at a 375px preview; test edits were undone. These are limited checks: intermittent drag lag was not conclusively reproduced or resolved, and further investigation remains open.
+
+### Branch and Pages decisions
+
+The MCP and drag changes were committed as `3801fd7` on `pagecraft/mcp-drag-improvements`, pushed, and merged into `main` via PR #1. The feature branch was not deleted. The user chose to deploy from `main` only, rather than add the feature branch to the `github-pages` environment rule or rerun the previously cancelled run.
+
+The user made the repository public and selected GitHub Actions as the Pages source. A new feature-branch build succeeded but its deployment was rejected by the environment's branch rule. The merge triggered a fresh main-branch Pages run; build and deployment succeeded. The site at https://manjunathan1999.github.io/pagecraft/ loaded the builder and a heading opened in the inspector. This was a smoke test, not full validation. The repository About section links to the Pages site.
+
+The build's `npm ci` reported nine dependency vulnerabilities (three moderate, four high and two critical). Their details were not reviewed, and the count alone does not establish exploitability in the static site.
+
+### MCP architecture and decisions
+
+PageCraft's MCP server is a local stdio process in `scripts/mcp.ts`, not a service hosted by GitHub Pages. It reads newline-delimited JSON-RPC requests from standard input and writes responses to standard output. It handles `initialize`, `ping`, `tools/list` and `tools/call`; invalid requests, unknown methods and tool failures return errors rather than silently creating a fallback project.
+
+`scripts/mcp-launch.cjs` resolves the repository from its own location, invokes the locally installed TypeScript compiler with `scripts/tsconfig.mcp.json`, and loads the compiled server. Compilation errors go to standard error so standard output remains available for the protocol. `npm run --silent mcp` uses this launcher. An MCP client can instead run Node with the absolute path to the launcher, even when its working directory is elsewhere. The checkout and its installed dependencies must remain available.
+
+This is a local checkout-based setup. No published PageCraft MCP package or automatic client registration was added, and no real MCP client integration was verified. Configure a client's server entry with `node` as the command and the absolute path to `scripts/mcp-launch.cjs` as its argument. The generated link uses `PAGECRAFT_URL` when set, otherwise `http://localhost:3000`; set it to the editor URL that should open the shared design. Static Pages does not run the stdio server.
+
+### MCP tools and data flow
+
+`get_guide` returns the design format, allowed part keys and placement guidance. `design` accepts a structured plan and returns an editable PageCraft share link. Its advertised schema describes nested screens and parts, rather than leaving their contents as unspecified objects. The plan requires a project name and 1–32 screens; each screen has a name, phone or desktop device and up to 150 parts. Parts identify a library key and coordinates, with optional text, width, note, destination and transition.
+
+`lib/design.ts` validates the plan, creates pages and library nodes, applies positions and properties, and resolves destinations by screen name. The guide describes phone and desktop coordinate spaces. The resulting project is encoded into a share link; a client still needs an editor at the link's base URL to open it.
+
+`read_design` accepts a PageCraft link or project JSON and returns project JSON. `prompt` reads the same input and produces the design brief. `export_website` reads it and returns path/content pairs for HTML/CSS or React output. These tools use PageCraft's own project parsing and export functions; they do not deploy the returned files.
+
+`save_design_file` accepts either a plan or a link/project JSON and an explicit `.json` destination. It validates the input and creates a new file without overwriting an existing one. `read_design_file` accepts a `.json` path, reads it and validates the project. File operations are local to the machine running the MCP server. Invalid paths, plans, projects or formats are reported as errors.
+
+### MCP verification and limits
+
+The MCP tests covered initialization, nested schema, guide, design, JSON/link reading, HTML and React export, invalid input, file save/read and existing-file rejection. The launcher was also tested from a different working directory. The updated MCP test file passed three tests; typecheck and lint passed. Manual stdio smoke checks covered initialization, tool listing and a design-to-link-to-HTML export flow.
+
+These checks establish the tested local flows only. They do not establish compatibility with every MCP client, a published package, hosted MCP access, or a full end-to-end user workflow. Client registration and a real-client integration test remain to be done if needed.
